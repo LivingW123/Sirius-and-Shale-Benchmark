@@ -20,16 +20,33 @@ import math
 import random
 
 # (size_bytes, cumulative_probability)
-# Reconstructed from the flow-size CDF curve in VL2 Fig 2.
+# Digitized from the lower panel of VL2 Fig 2 (the red "Flow Size CDF" curve)
+# and pinned by the published caption: "99% of flows are smaller than 100 MB".
 VL2_FLOW_SIZE_CDF = [
-    (1e2,    0.00),
-    (1e3,    0.50),
-    (1e4,    0.60),
-    (1e5,    0.70),
-    (1e6,    0.80),
-    (1e7,    0.86),
-    (1e8,    0.93),
-    (1e9,    1.00),
+    (1e0,    0.00),
+    (1e2,    0.10),
+    (1e3,    0.50),   # "majority of flows are small (a few KB)"
+    (1e4,    0.62),
+    (1e5,    0.80),
+    (1e6,    0.88),
+    (1e7,    0.95),
+    (1e8,    0.99),   # caption anchor: 99% under 100 MB
+    (1e9,    1.00),   # "flows over a few GB are rare"
+]
+
+# Companion total-bytes CDF (the green curve in the same panel). NOT used by
+# the sampler - kept here for plotting / sanity-checking only.
+# Anchor: "more than 90% of bytes are in flows between 100 MB and 1 GB".
+VL2_TOTAL_BYTES_CDF = [
+    (1e0,    0.000),
+    (1e4,    0.000),
+    (1e5,    0.005),
+    (1e6,    0.020),
+    (1e7,    0.060),
+    (1e8,    0.500),   # mid-point of the steep rise near 100 MB chunk mode
+    (5e8,    0.900),
+    (1e9,    0.980),
+    (1e10,   1.000),
 ]
 
 
