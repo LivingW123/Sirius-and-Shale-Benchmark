@@ -1,0 +1,24 @@
+# VL2 empirical-CDF workload spec (Option A from Phase 1 Step 2).
+#
+# Phase 1 Step 3's flow generator should consume this file (and its sibling
+# workload_pareto.yaml, once written) without needing code changes to switch
+# between distributions.
+
+name: vl2_empirical
+distribution: empirical_cdf
+cdf_file: vl2_fscdf.csv          # 2-column CSV: size_bytes, cdf
+interpolation: log_linear        # log in size, linear in CDF, between knots
+size_min_bytes: 100              # lower clamp = first row of CDF table
+size_max_bytes: 1000000000       # upper clamp = last row of CDF table
+
+# Validated stats at seed=0, n=1,000,000 (see validate_empirical.py):
+#   median      = 970 B
+#   mean        = 4.50 MB
+#   p99         = 102 MB
+#   p99.9       = 753 MB
+#   max         = 1.00 GB
+#   KS vs table = 0.0008
+
+# Sweep harness will inject these per-run:
+seed: null
+n_flows: null
