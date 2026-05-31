@@ -1,0 +1,1282 @@
+         Expanding across time to deliver bandwidth efficiency and low latency
+
+    William M. Mellette, Rajdeep Das, Yibo Guo, Rob McGuinness, Alex C. Snoeren, and George Porter
+                                   University of California San Diego
+
+
+Abstract                                                          both [20, 34]—that can deliver higher performance for pub-
+   Datacenters need networks that support both low-latency        lished workloads [4, 39] at similar costs. Because workloads
+and high-bandwidth packet delivery to meet the stringent          can be dynamic, many of these proposals implement reconfig-
+requirements of modern applications. We present Opera, a          urable networks that allocate link capacity in a time-varying
+dynamic network that delivers latency-sensitive traffic quickly   fashion, either on a fixed schedule [34, 40] or in response to
+by relying on multi-hop forwarding in the same way as             recent demand [20, 31, 44]. Unfortunately, practical recon-
+expander-graph-based approaches, but provides near-optimal        figurable technologies require non-trivial delay to retarget
+bandwidth for bulk flows through direct forwarding over           capacity, limiting their utility for workloads with stringent
+time-varying source-to-destination circuits. Unlike prior ap-     latency requirements.
+proaches, Opera requires no separate electrical network and          Under-provisioned networks often incorporate some flavor
+no active circuit scheduling. The key to Opera’s design is        of indirect traffic routing to address inopportune traffic de-
+the rapid and deterministic reconfiguration of the network,       mands; because application workloads do not always align
+piece-by-piece, such that at any moment in time the network       well with the structure of the network, some traffic may transit
+implements an expander graph, yet, integrated across time,        longer, less-efficient paths. The benefits of indirection come
+the network provides bandwidth-efficient single-hop paths be-     at significant cost, however: traversing more than a single hop
+tween all racks. We show that Opera supports low-latency traf-    through the network imposes a “bandwidth tax.” Said another
+fic with flow completion times comparable to cost-equivalent      way, x bytes sent over a direct link between two end points
+static topologies, while delivering up to 4× the bandwidth        consume only x bytes of network capacity. If that same traffic
+for all-to-all traffic and supporting up to 60% higher load for   is instead sent over k links, perhaps indirecting through mul-
+published datacenter workloads.                                   tiple switches, it consumes (k · x) bytes of network capacity,
+                                                                  where (k − 1)x corresponds to the bandwidth tax. Hence, the
+1    Introduction                                                 effective carrying capacity of a network, i.e., net the band-
+   Datacenter networks are tasked with providing connectiv-       width tax, can be significantly less than its raw switching
+ity between an ever-increasing number of end hosts whose          capacity; aggregate tax rates of 200–500% are common in
+link rates improve by orders of magnitude every few years.        existing proposals.
+Preserving the “big-switch” illusion of full bisection band-         Reconfigurable networks seek to reduce the overall band-
+width [2, 21] by augmenting the internal switching capacity of    width tax rate of a given workload by provisioning direct
+the network accordingly is increasingly cost prohibitive and      links between end points with the highest demands, elimi-
+likely soon infeasible [35]. Practitioners have long favored      nating the tax on the largest, “bulk” flows whose completion
+over-subscribed networks that provide all-to-all connectiv-       time is gated by available network capacity, rather than propa-
+ity, but at only a fraction of host-link speeds [21, 41]. Such    gation delay. The time required to identify such flows [31, 44]
+networks realize cost savings by dramatically reducing the        and reconfigure the network [20, 34], however, is generally
+amount of in-network capacity (in terms of both the number        orders-of-magnitude larger than the one-way delay of even an
+and rate of links and switches internal to the network fabric),   indirect route through the network, which is the main driver of
+providing full-speed connectivity between only a subset of        completion times for small flows. Hence, dynamic networks
+hosts, and more limited capacity between others.                  face a fundamental trade-off between amortizing the overhead
+   The catch, of course, is that any under-provisioned topology   of reconfiguration against the inefficiency of sub-optimal con-
+inherently biases the network toward certain workloads. Tradi-    figurations. The upshot is existing proposals are either unsuit-
+tional over-subscribed Clos topologies only support rack-local    able for latency sensitive traffic (which is frequently shunted
+traffic at full line rate; researchers have proposed alternate    to an entirely separate network in so-called hybrid architec-
+ways of deploying a limited amount of switching capacity—         tures [31, 34, 38]), or pay substantial bandwidth tax to provide
+either through disparate link and switch technologies [31,        low-latency connectivity, especially when faced with dynamic
+38, 40, 44], non-hierarchical topologies [27, 29, 42, 43], or     or unpredictable workloads.
+                        1                                                                   Folded-Clos             Expander         Opera (Reconfiguring)
+        CDF of flows                                                                      u ≤ k/2 uplinks to    u ≥ k/2 uplinks to    u = (k/2) – 1 uplinks
+                                                                                        Agg/Pod pkt. switches      other ToRs        to core circuit switches
+                       0.5
+                                                                Datamining [21]
+                                                                Websearch [4]                 ToR switch          ToR switch               ToR switch
+                                                                Hadoop [39]
+                        0
+                        102   103    104         105   106     107    108         109     d ≥ k/2 downlinks     d ≤ k/2 downlinks      d = k/2 downlinks
+                                           Flow size (bytes)
+                                                                                        Figure 2: Oversubscribed folded-Clos networks allocate
+                        1
+                                                                                        fewer uplinks than downlinks, and static expander-graph-
+        CDF of bytes
+
+
+
+
+                               Datamining [21]
+                               Websearch [4]
+                               Hadoop [39]
+                                                                                        based networks typically allocate more upward ports than
+                       0.5
+                                                                                        downward ports. In Opera, the ToR switch is provisioned 1:1.
+                                                                                        When a circuit switch is reconfiguring, the associated ToR
+                        0                                                               port cannot carry traffic through that uplink.
+                        102   103    104         105   106     107    108         109
+                                           Flow size (bytes)
+
+    Figure 1: Published empirical flow-size distributions.                              cations and updating existing applications, and user behavior
+                                                                                        is in a constant state of flux. As a result, operators cannot
+                                                                                        risk designing networks that support only a narrow range of
+   Opera is a network architecture that minimizes the band-
+                                                                                        workloads, and instead must choose a design that supports a
+width tax paid by bulk traffic—which makes up the vast major-
+                                                                                        wide range of workloads, applications, and user behavior.
+ity of the bytes in today’s networks [4, 39]—while ensuring
+low-latency delivery for the (small fraction of) traffic that                           2.1    Workload properties
+cannot tolerate added delays. Opera implements a dynamic,                                  One saving grace of the need to service a wide range
+circuit-switched topology that constantly reconfigures a small                          of workloads is the likelihood that there will, in fact, be
+number of each top-of-rack (ToR) switch’s uplinks, moving                               a spectrum of needs in practice. A concrete example is
+through a series of time-varying expander graphs (without re-                           the distribution of flow sizes, which is known to be highly
+quiring runtime circuit selection algorithms or network-wide                            skewed in today’s networks: Figure 1 shows data published
+traffic demand collection). Opera’s ever-changing topology                              by Microsoft [4, 21] (Websearch and Datamining) and Face-
+ensures that every pair of end points is periodically allocated                         book [39] (Hadoop) depicting the distributions of traffic ac-
+a direct link, delivering bandwidth-efficient connectivity for                          cording to individual flows (top) and total number of transmit-
+bulk traffic, while indirecting latency-sensitive traffic over                          ted bytes (bottom) that we consider in this paper. The vast ma-
+the same, low-diameter network to provide near-optimal flow                             jority of bytes are in bulk flows, not the short, latency-sensitive
+completion times.                                                                       ones, suggesting that to make the most out of available capac-
+   By strategically pre-configuring the assignment of rack-                             ity, an ideal network must seek to minimize the bandwidth
+to-rack circuits at each instant in time such that those cir-                           tax paid on bulk traffic while not substantially impacting the
+cuits form an expander graph, Opera can always forward                                  propagation delay experienced by short flows.
+low-latency traffic over an expander without waiting for any                               While there are myriad ways to measure a network’s suit-
+circuits to be (re-)configured. Thus, on a per-packet basis,                            ability for a given workload, flow completion time (FCT)
+Opera can choose to either (1) immediately send a packet                                is frequently offered as a useful figure of merit [14] due to
+over whatever static expander is currently instantiated, in-                            its applicability across a wide range of workloads. The flow
+curring a modest tax on this small fraction of traffic, or (2)                          completion time of small flows is constrained by the underly-
+buffer the packet and wait until a direct link is established                           ing network’s propagation delay. Thus, lowering the network
+to the ultimate destination, eliminating the bandwidth tax on                           diameter and/or reducing queuing reduces the FCT for this
+the vast majority of bytes. Our simulation results show this                            type of traffic. On the other hand, the FCT of bulk traffic is
+trade-off results in up to a 4× increase in throughput for shuf-                        governed by the available capacity along a flow’s path.
+fle workloads compared to cost-equivalent static topologies.
+                                                                                           Because the FCT of short flows is dictated by propaga-
+Moreover, for published, skewed datacenter workloads, Opera
+                                                                                        tion delay, such traffic is commonly referred to as “latency-
+delivers an effective 8.4% bandwidth tax rate, resulting in up
+                                                                                        sensitive” or, equivalently, “low-latency”. (While applications
+to a 60% increase in throughput while maintaining equivalent
+                                                                                        may be equally sensitive to the FCT of larger flows, their FCT
+flow completion times across all flow sizes. We further val-
+                                                                                        is dominated by available bandwidth.) In today’s networks,
+idate the stability of this result across a range of workloads,
+                                                                                        flows are classified into these categories either explicitly (e.g.,
+network scales, and cost factors.
+                                                                                        by application type, port number, or sender-based rules), or
+                                                                                        implicitly (e.g., by remaining flow size for shortest-remaining-
+2    Network efficiency                                                                 time-first (SRTF) scheduling). Opera is agnostic to the manner
+  The reality of datacenter networks is one of non-stop                                 in which traffic is classified; for our purposes latency-sensitive
+change: developers are continuously deploying new appli-                                and short flows are synonymous. Because latency-sensitive
+traffic’s impact on network capacity is negligible in today’s       almost linearly according to the over-subscription factor, and
+workloads, it suffices to use priority queuing to ensure short      so decreasing overall cost necessitates decreasing the maxi-
+flows receive unimpeded service while allowing bulk traffic         mum network throughput—and vice versa. Routing remains
+to consume any remaining capacity [7, 22]. The challenge is         direct, however, so over-subscription does not introduce a
+to simultaneously provide high-capacity paths while main-           bandwidth tax; rather, it severely reduces the available net-
+taining a short path length.                                        work capacity between end points in different racks. As a
+                                                                    result, application frameworks such as MapReduce [13] and
+2.2    The “big switch” abstraction                                 Hadoop [18] schedule jobs with locality in mind in an effort
+   If cost (and practicality) were no object, a perfect network     to keep traffic contained within a rack.
+would consist of one large, non-blocking switch that connects
+all the end points. It is precisely such a “big switch” illu-       Expander topologies: To address the limited cross-
+sion that scale-out packet-switched network fabrics based on        network bandwidth available in over-subscribed Fat Trees,
+folded-Clos topologies [2, 21, 37] were designed to provide.        researchers have proposed alternative reduced-capacity net-
+These topologies rely on multiple stages of packet switches in-     work topologies based on expander graphs. In these proposals,
+terconnected with shuffle networks. The abundance of packet         the u uplinks from each ToR are directly connected to other
+switches at each stage and surfeit of links between them en-        ToRs, either randomly [42] or deterministically [27, 29, 43],
+sures that there is sufficient capacity to support any mixture of   reducing the number of switches and inter-switch links in-
+(admissible) inter-server communication. Proposals such as          ternal to the network itself. Expander-graph-based network
+Hedera [3], pHost [19], HULL [5], NDP [24], PIAS [7], and           topologies are sparse graphs with the property that there are
+Homa [36] introduce flow scheduling techniques that assign          many potential short paths from a given source to a particular
+traffic to well-chosen paths to maximize throughput while           destination.
+minimizing in-network queuing when servicing a mixture of              Because there are no in-network switches, packets must
+bulk and low-latency traffic.                                       “hop” between ToRs a number of times to reach their ultimate
+                                                                    destination, resulting in a bandwidth tax. An expander graph
+2.3    Reduced capacity networks                                    with an average ToR-to-ToR hop count of LAvg pays an overall
+   While full-bandwidth “big switch” network designs are            bandwidth tax rate of (LAvg − 1)× in expectation because in-
+ideal in the sense that they provide operators with the max-        dividual packets must indirect across a number of in-network
+imum flexibility to deploy services, schedule jobs, and dis-        links. The average path lengths for large networks can be in
+aggregate storage and compute, they are impractical to con-         the range of 4–5 hops, resulting in a bandwidth tax rate of
+struct at scale. Indeed, published reports confirm the largest      300–400%. Moreover, a recent proposal [29] employs Valiant
+datacenter networks in existence, while based upon folded-          load balancing (VLB)—which imposes an additional level
+Clos topologies, are not fully provisioned [15, 41]. Moreover,      of explicit indirection—to address skewed traffic demands,
+some have observed that packet-switching technology may             doubling the bandwidth tax in some circumstances. One way
+not be able to keep up as link rates surpass 400 Gb/s, so it is     that expanders counter-act their high bandwidth tax rate is
+unclear how much longer the “big switch” abstraction will           by over-provisioning: ToRs in expander topologies typically
+even be feasible [35]. Hence, researchers and practitioners         have more upward-facing ports than down (u > d, as shown in
+alike have considered numerous ways to under-provision or           the center of Figure 2)—and, hence, far more upward-facing
+“over-subscribe” network topologies.                                ports than over-subscribed Fat Trees—which provides more
+   One way to view over-subscription in a rack-based data-          in-network capacity. Said another way, the impact of the band-
+center is to consider how each individual ToR switch is provi-      width tax is reduced by a factor of u/d.
+sioned. Consider a scenario in which servers in a cluster or
+datacenter are organized into racks, each with a k-radix ToR        Reconfigurable topologies: In an effort to reduce the band-
+packet switch that connects it to the rest of the network. We       width tax, other proposals rely on some form of reconfig-
+say that a ToR with d connected servers has d “downward”            urable link technology, including RF [28, 45], free-space op-
+facing ports. A ToR with u ports connected to the rest of the       tical [20, 23], and circuit switching [16, 31, 38, 40, 44]. Most
+network has u “upward” facing ports, or uplinks. (In a fully        reconfigurable topologies dynamically establish end-to-end
+populated ToR, d + u = k.) In this context, we now overview         paths within the network core in response to traffic demand,
+existing proposals for interconnecting such racks.                  although RotorNet [34] employs a fixed, deterministic sched-
+                                                                    ule. In either case, these networks establish and tear down
+Over-subscribed Fat Trees: As shown in the left-most por-           physical-layer links over time. When the topology can be
+tion of Figure 2, designers can build M:1 over-subscribed           matched to the demand—and setting aside latency concerns—
+folded-Clos networks in which the network can deliver only          traffic can be delivered from source to destination in a single
+(1/M = u/d) the bandwidth of a fully-provisioned design.            hop, avoiding any bandwidth tax. In some cases, similar to
+Common values of (d : u) are between 3:1 and 5:1 [41]. The          expander-based topologies, they employ 2-hop VLB [34, 40],
+cost and bandwidth delivered in folded-Clos networks scale          resulting in a 100% bandwidth tax rate.
+   A fundamental limitation of any reconfigurable topology,                Switch 1:   1A      1B                   1A          1B
+however, is that during the time a link/beam/circuit (for sim-             Switch 2:   2A      2B                        2A         2B
+plicity we will use the latter term in the remainder of the paper)
+                                                                           Switch 3:   3A      3B                 3B      3A         3B
+is being provisioned, it cannot convey data. Moreover, most
+proposals do not provision links between all sources and desti-            Switch 4:   4A      4B                  4B          4A
+nations at all times, meaning that traffic may incur significant              Time                         Time
+delay as it waits for the appropriate circuit to be provisioned.
+For existing proposals, this end-to-end delay is on the order              (a) Simultaneous reconfig.    (b) Offset reconfiguration
+of 10–100s of milliseconds. Hence, previous proposals for              Figure 3: Reconfiguring all switches in unison (a) leads to
+reconfigurable network topologies rely on a distinct, generally        periodic disruptions; staggered reconfigurations (b) ensure
+packet-switched, network to service latency-sensitive traffic.         some paths are always available.
+The requirement for a separate network built using a different
+technology is a significant practical limitation and source of
+                                                                       Net [34], Opera incorporates reconfigurable circuit switches
+cost and power consumption.
+                                                                       that cyclically set up and tear down direct connections be-
+                                                                       tween ToRs, such that after a “cycle time” of connections,
+3     Design                                                           every ToR has been connected to every other ToR. We lever-
+   We start with an overview of our design before working              age ToR-uplink parallelism to stagger the reconfigurations of
+through an example. We then proceed to describe how we                 multiple circuit switches, allowing “always-on” (albeit ever-
+construct the topology of a given network, how routes are              changing) multi-hop connectivity between all ToR pairs.
+chosen, how the network moves through its fixed set of con-               Critically, the combination of circuits at any time forms an
+figurations, and address practical considerations like cabling         expander graph. Thus, during a single cycle, every packet has
+complexity, switching speeds, and fault tolerance.                     a choice between waiting for a bandwidth-tax-avoiding direct
+3.1    Overview                                                        connection, or being immediately sent over a multi-hop path
+                                                                       through the time-varying expander. The end result is a single
+   Opera is structured as a two-tier leaf-spine topology, with
+                                                                       fabric that supports bulk and low-latency traffic as opposed
+packet-switched ToRs interconnected by reconfigurable cir-
+                                                                       to two separate networks used in hybrid approaches. As we
+cuit switches as shown in Figure 5. Each of a ToR’s u uplinks
+                                                                       will show, Opera does not require any runtime selection of
+are connected to one of u circuit switches, and each circuit
+                                                                       circuits or system-wide collection of traffic demands, vastly
+switch has a number of ports equal to the number of ToRs in
+                                                                       simplifying its control plane relative to approaches that re-
+the network. Opera’s design is based around two fundamental
+                                                                       quire active circuit scheduling, such as ProjecToR [20] and
+starting blocks that follow directly from the requirements for
+                                                                       Mordia [38]. We leave to future work the possibility (and com-
+small network diameter and low bandwidth tax.
+                                                                       plexity) of adjusting Opera’s matchings over long timescales
+Expansion for short paths: Because the FCT of short,                   to, for example, adapt to diurnal traffic patterns.
+latency-sensitive flows is gated by end-to-end delay, we seek          3.1.1 Eliminating reconfiguration disruptions
+a topology with the lowest possible expected path length.
+Expander-based topologies are known to be ideal [27]. Ex-                 Circuit switches impose a technology-dependent reconfigu-
+panders also have good fault-tolerance properties; if switches         ration delay, necessitating that flows be re-routed before recon-
+or links fail, there are likely to be alternative paths that remain.   figuration. Even in a network with multiple circuit switches,
+Thus, to efficiently support low-latency traffic, we require a         if all switches reconfigure simultaneously (Figure 3a), the
+topology with good expansion properties at all times.                  global disruption in connectivity requires routes to recon-
+                                                                       verge. For today’s switching technologies, this would lead to
+Reconfigurability to avoid the bandwidth tax: A fully-                 traffic delays that could severely impact the FCTs of short,
+connected graph (i.e. full mesh) could avoid a bandwidth               latency-sensitive flows. To avoid this scenario and allow for
+tax entirely, but is infeasible to construct at scale. Rather          low-latency packet delivery, Opera offsets the reconfigura-
+than providing a full mesh in space, reconfigurable circuit            tions of circuit switches. For example, in the case of small
+switches offer the ability to establish, over time, direct one-        topologies with few switches, at most one switch may be re-
+hop paths between every rack pair using a relatively small             configuring at a time (Figure 3b), allowing flows traversing
+number of links. Because bulk flows can generally amortize             a circuit with an impending reconfiguration to be migrated
+modest reconfiguration overheads if they result in increased           to other circuits that will remain active during that time pe-
+throughput, we incorporate reconfigurability into our design           riod (for large-scale networks with many circuit switches, it
+to minimize the bandwidth tax on bulk traffic.                         is advantageous to reconfigure more than one switch at a time
+   Opera combines the elements of expansion and reconfig-              as described in Appendix C). As a result, while Opera is in
+urability to efficiently (and simultaneously) serve both low-          near-constant flux, changes are incremental and connectivity
+latency and bulk traffic with low FCTs. Similar to Rotor-              is continuous across time.
+              1
+                       Opera
+                                                                   they can reach any ToRs to which they, in turn, are connected.
+             0.8       u = 7 Expander                              Each circuit switch has two matchings, labeled A and B (note
+                       3:1 Folded Clos
+             0.6
+                                                                   that all matchings are disjoint from one another). In this ex-
+       CDF
+
+
+                                                                   ample topology, any ToR-pair can communicate by utilizing
+             0.4
+                                                                   any set of three matchings, meaning complete connectivity
+             0.2                                                   is maintained regardless of which matchings happen to be
+              0
+                                                                   implemented by the switches at a given time. Figure 5 depicts
+                   0    1       2        3   4     5     6         two network-wide configurations. In Figure 5a switches 2–4
+                       Path length (# ToR-to-ToR hops)             are implementing matching A, and in Figure 5b, switches 2–4
+Figure 4: CDF of path lengths for equal-cost 648-host Opera,       implement matching B. In both cases switch 1 is unavailable
+650-host u = 7 expander, and 648-host 3:1 folded-Clos net-         due to reconfiguration.
+works. (CDFs staggered slightly for clarity.)                         In this example, racks 1 and 8 are directly connected by
+                                                                   the configuration shown in Figure 5b, and so the lowest
+3.1.2 Ensuring good expansion                                      bandwidth-tax way to send bulk data from 1 to 8 would be to
+   While offsetting reconfigurations guarantees continuous         wait until matching B is instantiated in switch 2, and then to
+connectivity, it does not, by itself, guarantee complete connec-   send the data through that circuit; such traffic would arrive at
+tivity. Opera must simultaneously ensure that (1) multi-hop        ToR 8 in a single hop. On the other hand, low-latency traffic
+paths exist between all racks at every point in time to support    from ToR 1 to ToR 8 can be sent immediately, e.g. during the
+low-latency traffic, and (2) direct paths are provisioned be-      configuration shown in Figure 5a, and simply take a longer
+tween every rack-pair over a fixed period of time to support       path to get to ToR 8. The traffic would hop from ToR 1 to
+bulk traffic with low bandwidth tax. We guarantee both by          ToR 6 (via switch 4), then to ToR 8 (via switch 2), and incur a
+implementing a (time-varying) expander graph across the set        100% bandwidth tax. Although not highlighted in the figure,
+of circuit switches.                                               similar alternatives exist for all rack pairs.
+   In Opera, each of a ToR’s u uplinks is connected to a (rotor)   3.3    Topology generation
+circuit switch [33] that, at any point in time, implements a          The algorithm to generate an N-rack Opera topology is as
+(pre-determined) random permutation between input and out-         follows. First, we randomly factor a complete graph (i.e. N ×
+put ports (i.e., a “matching”). The inter-ToR network topology     N all-ones matrix) into N disjoint (and symmetric) matchings.
+is then the union of u random matchings, which, for u ≥ 3,         Because this factorization can be computationally expensive
+results in an expander graph with high probability [6]. More-      for large networks, we employ graph lifting to generate large
+over, even if a switch is reconfiguring, there are still u − 1     factorizations from smaller ones. Next, we randomly assign
+active matchings, meaning that if u ≥ 4, the network will still    the N matchings to u circuit switches, so that each switch has
+be an expander with high probability, no matter which switch       N/u matchings assigned to it. Finally, we randomly choose
+is reconfiguring. In Opera, we let u = k/2 where k is O(10)        the order in which each switch cycles through its matchings.
+to O(100) ports for today’s packet switches (depending on          These choices are fixed at design time, before the network is
+the configured per-port bandwidth).                                put into operation; there is no topology computation during
+   Figure 4 shows the distribution of path lengths in one ex-      network operation.
+ample 648-host network considered in our evaluation, where            Because our construction approach is random, it is possible
+u = 6. Opera’s path lengths are almost always substantially        (although unlikely) that a specific Opera topology realization
+shorter than those in a Fat Tree that connects the same num-       will not have good expander properties at all points across
+ber of hosts, and only marginally longer than an expander          time. For example, the combination of matchings in a given
+with u = 7 which we argue later has similar cost, but per-         set of u − 1 switches at a particular time may not constitute
+forms poorly for certain workloads. Clearly, ensuring good         an expander. In this case, it would be trivial to generate and
+expansion alone is not an issue with modest switch radices.        test additional realizations at design time until a solution
+However, Opera must also directly connect each rack pair over      with good properties is found. This was not necessary in
+time. We achieve this by having each switch cycle through          our experience, as the first iteration of the algorithm always
+a set of matchings; we minimize the total number of match-         produced a topology with near-optimal properties. We discuss
+ings (and thus the time required to cycle through them) by         the properties of these graphs in detail in Appendix E.
+constructing a disjoint set.
+                                                                   3.4    Forwarding
+3.2    Example                                                        We are now left to decide how to best serve a given flow
+   Figure 5 depicts a small-scale Opera network. Each of the       or packet: (1) send it immediately over multi-hop expander
+eight ToRs has four uplinks to four different circuit switches     paths and pay the bandwidth tax (we refer to these as “indi-
+(with one potentially down due to reconfiguration at any par-      rect” paths), or (2) delay transmission and send it over one-hop
+ticular moment). By forwarding traffic through those ToRs,         paths to avoid the bandwidth tax (we refer to these as “di-
+                  1A   1B     2A       2B   3A       3B   4A   4B         1A   1B      2A    2B      3A       3B   4A   4B
+        Circuit
+       switches
+
+
+                                                      2    1                    1                              1
+                                   1             2
+         ToRs
+
+                             (a) Indirect path                                              (b) Direct path
+Figure 5: An Opera topology with eight ToR switches and four rotor circuit switches (from RotorNet [34]). Two different paths
+from rack 1 to rack 8 are highlighted: (a) a two-hop path in red, and (b) a one-hop path in blue. Each direct inter-rack connection
+is implemented only once per configuration, while multi-hop paths are available between each rack-pair at all times.
+
+rect” paths). For skewed traffic patterns that, by definition,      is configured as expected when transmissions do occur. To
+leave spare capacity in the network, two-hop paths based on         analyze the impact of guard bands, we hold the circuit tim-
+Valiant load balancing can be used to carry bulk traffic in         ings constant and reduced the effective time of the slot during
+Opera. Our baseline approach is to make the decision based          which data can be transmitted. Each µs of guard time con-
+on flow size. Since the delay in waiting for a direct path can      tributes a 1% relative reduction in low-latency capacity and a
+be an entire cycle time, we only let flows that are long enough     0.2% reduction for bulk traffic. In practice, if any component
+to amortize that delay use direct paths, and place all other        becomes de-synchronized beyond the guard-band tolerance,
+traffic on indirect paths. However, we can do even better if        it can simply be declared failed (see Section 3.6.2).
+we know something about application behavior. Consider an
+all-to-all shuffle operation, where a large number of hosts         3.6    Practical considerations
+simultaneously need to exchange a small amount of data with           While Opera’s design draws its power from graph-theoretic
+one another. Although each flow is small, there will be signif-     underpinnings, it is also practical to deploy. Here, we consider
+icant contention, extending the flow completion time of these       two real-world constraints on networks.
+flows. Minimizing bandwidth tax is critical in these situations.    3.6.1 Cabling and switch complexity
+With application-based tagging, Opera can route such traffic           Today’s datacenter networks are based on folded-Clos
+over direct paths.                                                  topologies which use perfect-shuffle cabling patterns between
+3.5    Synchronization                                              tiers of switches. While proposals for static expander graphs
+   Opera employs reconfigurable circuit switches, and so its        alter that wiring pattern [42] leading to concerns about ca-
+design requires a certain level of synchronization within the       bling complexity, Opera does not. In Opera, the intercon-
+system to operate correctly. In particular, there are three syn-    nection complexity is contained within the circuit switches
+chronization requirements that must be met: (1) ToR switches        themselves, while the inter-switch cabling remains the famil-
+must know when core circuit switches are reconfiguring, (2)         iar perfect shuffle. In principle, Opera can be implemented
+ToR switches must update their forwarding tables in sync with       with a variety of electronic or optical circuit switch technolo-
+the changing core circuits, and (3) end hosts must send bulk        gies. We focus on optical switching for our analysis due to its
+traffic to their local ToR only during the timeslots when the       cost and data-rate transparency benefits. Further, because each
+ToR is directly connected to the destination (to prevent exces-     circuit switch in Opera must only implement N/u matchings
+sive queueing in the ToR). In the first case, since each ToR’s      (rather than O(N!)), Opera can make use of optical switches
+uplink is connected directly to one of the circuit switches, the    with limited configurability such as those proposed in Rotor-
+ToR can monitor the signal strength of the transceiver attached     Net [34], which have been demonstrated to scale better than
+to that link to re-synchronize with the circuit switch. Alter-      optical crossbar switches [17, 33].
+natively, the ToR could rely on IEEE 1588 (PTP), which can          3.6.2 Fault tolerance
+synchronize switches to within ±1 µs [1]. For low-latency              Opera detects, shares, and recovers from link, ToR, and
+traffic, end hosts simply transmit packets immediately, with-       circuit switch failures using common routing protocol prac-
+out any coordination or synchronization. For bulk traffic, end      tices. We take advantage of Opera’s cyclic connectivity to
+hosts transmit when polled by their attached ToR. To evaluate       detect and communicate failures: each time a new circuit is
+the practicality of this synchronization approach, we built a       configured, the ToR CPUs on each end of the link exchange a
+small-scale prototype based on a programmable P4 switch,            short sequence of “hello” messages (which contain informa-
+described in Section 6.                                             tion of new failures, if applicable). If no hello messages are
+   Opera can tolerate arbitrary bounds on (de-)synch-               received within a configurable amount of time, the ToR marks
+ronization by introducing “guard bands” around each con-            the link in question as bad. Because all ToR-pair connections
+figuration, in which no data is sent to ensure the network          are established every cycle, any ToR that remains connected
+    Switch 1                                                Slice           each ToR routes the packet along an expander-graph path. If,
+    Switch 2
+                                                                            during the packet’s journey, the circuit topology changes, it
+                          …                  …                              is possible the packet could be caught in a loop or redirected
+       …
+
+
+
+    Switch c                                                                along a sub-optimal path. Dropping the packet immediately
+                                                                            (and expecting the sender to resend it) would significantly
+                  Slice        Slice Slice
+                                                                            delay the flow completion time of that flow.
+       Time
+                    1           c-1    c                           r          Our approach, depicted in Figure 6, to avoid the problems
+           (a) Offset circuit reconfiguration    (b) Slice time constants   described above, requires that subsequent circuit reconfigu-
+Figure 6: (a) A set of c circuit switches with offset recon-                rations be spaced by at least the sum of the end-to-end delay
+figurations forms a series of topology slices. (b) The time                 under worst-case queuing, ε, and the reconfiguration delay, r.
+constants associated with a single slice: ε is the worst-case               We refer to this time period ε+r as a “topology slice”. Any
+end-to-end delay for a low-latency packet to traverse the net-              packets sent during a slice are not routed through the circuit
+work and r is the circuit switch reconfiguration delay.                     with an impending reconfiguration during that slice. This way,
+                                                                            packets always have at least ε time to make it through the
+to the network will learn of any failure event within two cy-               network before a switch reconfigures.
+cles (<10ms). Upon receiving information of a new failure, a                   The parameter ε depends on the worst-case path length (in
+ToR recomputes and updates its routing tables to route around               hops), the queue depth, the link rate, and propagation delay.
+failed components.                                                          Path length is a function of the expander, while the data rate
+                                                                            and propagation delay are fixed; the key driver of ε is the
+4      Implementation                                                       queue depth. As explained in the following section, we choose
+                                                                            a shallow queue depth of 24 KB (8 1500-byte full packets +
+   Here, we describe the implementation details of Opera. To
+                                                                            187 64-byte headers). When combined with a worst-case path
+ground our discussion, we refer to an example 108-rack, 648-
+                                                                            length of 5 ToR-to-ToR hops (Figure 4), 500-ns propagation
+host, k = 12 topology (we evaluate this topology along with
+                                                                            delay per hop (100 meters of fiber), and 10-Gb/s link speed,
+a larger one in Section 5).
+                                                                            we set ε to 90 µs. In our example 108-rack network, there are
+4.1      Defining bulk and low-latency traffic                              6 circuit switches, meaning the inter-reconfiguration period
+   In Opera, traffic is defined as low-latency if it cannot wait            of a single switch is 6ε, yielding a duty cycle of 98%. Further,
+until a direct bandwidth-efficient path becomes available.                  our example network has N/u = 108/6 = 18 matchings per
+Thus the division between low-latency and bulk traffic de-                  switch, yielding a cycle time of N × ε = 10.8 ms. We use this
+pends on the rate at which Opera’s circuit switches cycle                   cycle time of 10.8 ms in our simulations in Section 5. For
+through direct matchings. The faster Opera steps through                    these time constants, flows ≥15 MB will have an FCT well
+these matchings, the lower the overhead for sending traffic on              within a factor of 2 of their ideal (link-rate-limited) FCT. As
+direct paths, and thus the larger the fraction of traffic that can          we will show in Section 5, depending on traffic conditions,
+utilize these paths. Two factors impact cycle speed: circuit                shorter flows may benefit from direct paths as well.
+amortization and end-to-end delay.
+                                                                            4.2    Transport protocols
+Circuit amortization: The rate at which a circuit switch                       Opera requires transport protocols that can (1) immediately
+can change matchings is technology dependent. State-of-the-                 send low-latency traffic into the network, while (2) delaying
+art optical switches with the large port counts needed for                  bulk traffic until the appropriate time. To avoid head-of-line
+practical datacenter deployment have reconfiguration delays                 blocking, NICs and ToRs perform priority queuing. Our de-
+on the order of 10 µs [20, 34, 38]. A 90% amortization of this              sign replaces the typical TCP stack with the protocols below,
+delay would limit circuit reconfigurations to every 100 µs.                 but keeps the familiar sockets application interface.
+In Opera, each switch cycles through N/u matchings, which                   4.2.1 Low-latency transport
+could range from 10 matchings for small networks (e.g. N =
+                                                                               As discussed in the previous section, minimizing the cy-
+320 racks and u = 32 uplinks) to 32 matchings for larger
+                                                                            cle time is predicated on minimizing the queue depth for
+networks (e.g. N = 4096 racks and u = 128 uplinks). This
+                                                                            low-latency packets at ToRs. The recently proposed NDP
+means any flow than can amortize a 1–3 ms increase in its FCT
+                                                                            protocol [24] is a promising choice because it achieves high
+could take the bandwidth-efficient direct paths (and shorter
+                                                                            throughput with very shallow queues. We find that 12-KB
+flows would take indirect paths).
+                                                                            queues work well for Opera (each port has an additional
+End-to-end delay: Perhaps surprisingly, a second timing                     equal-sized header queue). NDP also has other beneficial
+constraint, end-to-end delay, has a larger impact on cycle time.            characteristics for Opera, such as zero-RTT convergence and
+In particular, consider a low-latency packet that is emitted                no packet metadata loss to eliminate RTOs. Despite being de-
+from a host NIC. At the first ToR, the packet is routed toward              signed for fully-provisioned folded Clos networks, we find in
+its destination, and in general, at each hop along the way,                 simulation that NDP works well with minimal modification in
+Opera, despite Opera’s continuously-varying topology. Other         dynamic networks. We ported our RotorNet simulator [34] to
+transports, like the recently proposed Homa protocol [36],          htsim, first validating its performance against prior results.
+may also be a good fit for low-latency traffic in Opera, but we     We also modify NDP to handle <1500 byte packets, which is
+leave this to future work.                                          necessary for some workloads considered. Both the folded-
+4.2.2 Bulk transport                                                Clos and static expander use NDP as the transport protocol.
+   Opera’s bulk transport protocol is relatively simple. We         Opera and RotorNet use NDP to transport low-latency traffic
+draw heavily from the RotorLB protocol proposed in Rotor-           and RotorLB for bulk traffic. Because Opera explicitly uses
+Net [34], which buffers traffic at end hosts until direct con-      priority queuing, we simulate the static networks with ide-
+nections to the destination are available. When bulk traffic is     alized priority queuing where appropriate to maintain a fair
+heavily skewed, and there is necessarily spare capacity else-       comparison. Following prior work [20, 29], we set the link
+where in the network, RotorLB automatically transitions to          bandwidth to 10 Gb/s. We use a 1500-byte MTU and set the
+using two-hop routing (i.e. Valiant load balancing) to improve      propagation delay to 500 ns between ToRs (equivalent to 100
+throughput. Unlike low-latency traffic, which can be sent at        meters of fiber).
+any time, bulk traffic admission is coordinated with the state
+                                                                    5.1    Real-world traffic
+of the circuit switches, as described in Section 3.5. In addition
+to extending RotorLB to work with offset reconfigurations,             We start by considering Opera’s target scenario, a workload
+we also implemented a NACK mechanism to handle cases                with an inherent mix of bulk and low-latency traffic. Here we
+where large bursts of priority-queued low-latency traffic can       consider the Datamining workload from Microsoft [21], and
+cause bulk traffic queued at the ToR to be delayed beyond the       use a Poisson flow-arrival process to generate flows. We vary
+transmission window and dropped at the ToR. Retransmitting          the Poisson rate to adjust the load on the network, defining
+a small number of packets does not significantly affect the         load relative to the aggregate bandwidth of all host links (i.e.,
+FCT of bulk traffic. Unlike TCP, RotorLB does not rely on           100% load means all hosts are driving their edge links at
+retransmission timeouts, which could otherwise cause band-          full capacity, an inadmissible load for any over-subscribed
+width throttling for bulk traffic.                                  network). As shown in the top portion of Figure 1, flows in
+                                                                    this workload range in size from 100 bytes to 1 GB. We use
+4.3    Packet forwarding                                            Opera’s default configuration to decide how to route traffic:
+   Opera relies on ToR switches to route packets along di-          flows <15 MB are treated as low-latency and are routed over
+rect or multi-hop paths depending on the requested network          indirect paths, while flows ≥15 MB are treated as bulk and
+service model. We implement this routing functionality us-          are routed over direct paths.
+ing the P4 programming language. Each ToR switch has a                 Figure 7 shows the performance of Opera as well as cost-
+built-in register that stores the current network configuration,    comparable 3:1 folded-Clos and u = 7 static expander net-
+updated either in-band or via PTP. When a packet arrives at         works for various offered loads. We also compared to a hy-
+the first ToR switch, the packet’s metadata is updated with the     brid RotorNet which faces one of the six ToR uplinks to a
+value of the configuration register. What happens next, and at      multi-stage packet switched network to accommodate low-
+subsequent ToR switches, depends on the value of the DSCP           latency traffic (for 1.33× the cost), and a cost-equivalent non-
+field. If that field indicates a low-latency packet, the switch     hybrid RotorNet with no packet switching above the ToR.
+consults a low-latency table to determine the next hop along        Appendix B discusses the tradeoffs for a hybrid RotorNet
+the expander path, and then forwards the packet out that port.      in more detail. We report the 99th percentile FCT except in
+If the field indicates bulk traffic, the switch consults a bulk     the case of 1% load, where the variance in the tail obscures
+traffic table which indicates which circuit switch—if any—          the trend and so report the average instead. Note that Opera
+provides a direct connection, and the packet is forwarded to        priority queues all low-latency flows, while by default the
+that port. We measure the amount of in-switch memory re-            static networks do not. For fairness, we also present the ex-
+quired to implement this P4 program for various datacenter          pander and folded Clos with “ideal” priority queuing—that is,
+sizes in Section 6.2.                                               removing all flows ≥15 MB. For reference, we also plot the
+                                                                    minimum achievable latency in each network, derived from
+5     Evaluation                                                    the end-to-end delay and link capacity.
+   We evaluate Opera in simulation. Initially, we focus on             The static networks start to saturate past 25% load: folded
+a concrete 648-host network, comparing to cost-equivalent           Clos have limited network capacity, and expanders have high
+folded-Clos, static expander, non-hybrid RotorNet, and (non-        bandwidth tax. Opera, on the other hand, is able to ser-
+cost-equivalent) hybrid RotorNet networks. We then validate         vice 40% load despite having lower innate capacity than the
+against a range of network sizes, skewed workloads, and un-         cost-comparable expander. Opera offloads bulk traffic onto
+derlying cost assumptions. We use the htsim packet simula-          bandwidth-efficient paths, and only pays bandwidth tax on the
+tor [26], which was previously used to evaluate the NDP proto-      small fraction (4%) of low-latency traffic that transits indirect
+col [24], and extend it to model static expander networks and       paths, yielding an effective aggregate bandwidth tax of 8.4%
+  Flow completion time ( s)
+
+
+
+                              106                                                                            106                                                                    106                                                                                     106
+                                                                                                                                                                                          (No hybrid,                                                                                                                                                      Load, %-tile
+                                                                                                                                                                                          1% load)
+                                                                                                                                                                                                                                                                                                                                                           1%, avg.
+                              104                                                                            104                                                                    104                                                                                     104                                                                            10%, 99
+                                                                                cy                                                                      cy                                (Hybrid,                                                                                                                                                         25%, 99
+
+
+
+
+                                                                                                                                                                                                                                     Low-latency
+
+
+
+
+                                                                                                                                                                                                                                                                                                                          Low-latency
+                                                                              en                                                                      en                                                                        cy                                                                                   cy
+                                                                           lat                                                                     lat                                    +33% cost)
+                                                                                                                                                                                                                             en                                                                                   en                                       30%, 99
+                              102                                     um                                     102                              um                                    102                                   lat                                               102                                lat
+
+
+
+
+                                                                                                                                                                                                                                                   Bulk
+
+
+
+
+                                                                                                                                                                                                                                                                                                                                        Bulk
+                                                                                                                                         m                                                                                                                                                                                                                 40%, 99
+                                                               i   nim                                                                ini                                                                         m
+                                                                                                                                                                                                                   um
+                                                                                                                                                                                                                                                                                                         m
+                                                                                                                                                                                                                                                                                                          um
+                                                              M                                                                      M                                                                        ini                                                                                    ini
+                                                                                                                                                                                                             M                                                                                      M
+                                                                                                                        3        4        5         6         7        8        9               3        4            5         6             7                8        9              3        4
+                                       10        3
+                                                     10   4
+                                                              10   5
+                                                                       10   6
+                                                                                 10   7
+                                                                                          10   8
+                                                                                                    10   9
+                                                                                                                   10       10       10        10        10       10       10              10       10           10        10        10                   10       10             10       10           105     106       107                  108   109
+                                                       Flow size (bytes)                                                     Flow size (bytes)                                                       Flow size (bytes)                                                                      Flow size (bytes)
+
+                                     (a) 3:1 folded Clos                                                            (b) u = 7 expander                                                              (c) RotorNet                                                                            (d) Opera
+Figure 7: FCTs for the Datamining workload. All networks are cost comparable except hybrid RotorNet, which is 1.33× more
+expensive. In (a) and (b), dashed lines are without priority queuing, and solid lines are with ideal priority queuing.
+
+                                                      1                                                                                                                                             the FCT of the shuffle operation, yielding 99th-percentile
+                                                                                                                                      Opera
+                                                                                                                                                                                                    FCTs of 227 ms and 223 ms, respectively. Opera’s direct
+                                    Throughput
+
+
+
+
+                                                 0.75                                                                                 u = 7 exp.
+                                                                                                                                      3:1 F.C.
+                                                                                                                                                                                                    paths are bandwidth-tax-free, allowing higher throughput and
+                                                     0.5
+                                                                                                                                                                                                    reducing the 99th-percentile FCT to 60 ms.
+                                                 0.25
+                                                                                                                                                                                                    5.3                    Only low-latency flows
+                                                      0
+                                                              0                  50                100             150               200                 250                                           Conversely, workloads in which all flows are routed over
+                                                                                                   Time (ms)                                                                                        indirect low-latency paths represents the worst case for Opera,
+Figure 8: Network throughput over time for a 100-KB all-                                                                                                                                            i.e., it always pays a bandwidth tax. Given our 15 MB thresh-
+to-all Shuffle workload. Opera carries all traffic over direct                                                                                                                                      old for bulk traffic, it is clear from the bottom portion of
+paths, greatly increasing throughput. (The small “step” down                                                                                                                                        Figure 1 that the Websearch workload [4] represents such a
+in Opera’s throughput around 50 ms is due to some flows                                                                                                                                             case. A lower threshold would avoid the bandwidth tax, but
+taking one additional cycle to finish.)                                                                                                                                                             would require a shorter cycle time to prevent a significant
+                                                                                                                                                                                                    increase in FCT for these short “bulk” flows.
+                                                                                                                                                                                                       Figure 9 shows the results for the Websearch workload,
+for this workload. Hybrid RotorNet, even with 1/6th of its core
+                                                                                                                                                                                                    again under a Poisson flow arrival process. As before, the
+capacity packet-switched (for 33% higher cost than the other
+                                                                                                                                                                                                    cost-equivalent all-optical RotorNet suffers from long FCTs.
+networks), delivers longer FCTs than Opera for short flows
+                                                                                                                                                                                                    Hybrid RotorNet (with 1/6th of its capacity packet switched
+at loads >10%. A non-hybrid (i.e. all-optical-core) RotorNet
+                                                                                                                                                                                                    for 33% higher cost) can only admit just over 10% load, at
+is cost-equivalent to the other networks, but its latency for
+                                                                                                                                                                                                    which point the throughput saturates. At more than 5% load,
+short flows is three orders of magnitude higher than the other
+                                                                                                                                                                                                    its FCTs are significantly higher than the other networks.
+networks, as shown in Figure 7c.
+                                                                                                                                                                                                    All other networks provide equivalent FCTs across all flow
+5.2                                 Bulk traffic                                                                                                                                                    sizes for loads at or below 10%, at which point Opera is
+   Opera’s superiority in the mixed case stems entirely from                                                                                                                                        not able to admit additional load. Both the 3:1 folded Clos
+its ability to avoid paying bandwidth tax on the bulk traf-                                                                                                                                         and expander saturate (slightly) above 25% load, but at that
+fic. We highlight this ability by focusing on a workload in                                                                                                                                         point both deliver FCTs nearly 100× worse than at 1% load.
+which all flows are routed over direct paths. We consider                                                                                                                                           While Opera forwards traffic analogous to the expander in this
+an all-to-all shuffle operation (common to MapReduce style                                                                                                                                          scenario, it has only 60% the capacity and pays an additional
+applications), and choose the flow size to be 100 KB based                                                                                                                                          41% bandwidth tax due to its longer expected path length.
+on the median inter-rack flow size reported in a Facebook                                                                                                                                           5.4                    Mixed traffic
+Hadoop cluster [39] (c.f. Figure 1). Here we presume the                                                                                                                                               To drive home Opera’s ability to trade off low-latency ca-
+application tags its flows as bulk, so we do not employ flow-                                                                                                                                       pacity against lower effective bandwidth taxes, we explic-
+length based classification; i.e., Opera does not indirect any                                                                                                                                      itly combine the Websearch (low-latency) and Shuffle (bulk)
+flows in this scenario. We let all flows start simultaneously                                                                                                                                       workloads from above in varying proportions. Figure 10
+in Opera, as RotorLB accommodates such cases gracefully,                                                                                                                                            shows the aggregate network throughput as a function of
+and stagger flow arrivals over 10 ms for the static networks,                                                                                                                                       Websearch (low-latency) traffic load, defined as before as a
+which otherwise suffer from severe startup effects. Because                                                                                                                                         fraction of the aggregate host link capacity. We see that for
+the shuffle operation correlates the start times of all flows, this                                                                                                                                 low Websearch load, Opera delivers up to 4× more through-
+workload can drive the network to 100% utilization.                                                                                                                                                 put than the static topologies. Even at 10% Websearch load
+   Figure 8 shows the delivered bandwidth over time for the                                                                                                                                         (near its maximum admissible load), Opera still delivers al-
+different networks. The limited capacity of the 3:1 Clos and                                                                                                                                        most 2× more throughput. In essence, Opera “gives up” a
+high bandwidth tax rates of the expander significantly extend                                                                                                                                       factor of 2 in low-latency capacity (due to its relatively under-
+ Flow completion time ( s)
+
+
+
+                             105                                                                105                                             105       (No hybrid,                              105
+                                                                                                                                                          1% load)                                                                             Load, %-tile
+                                                                                                     4                                               4                                                                                         1%, avg.
+                             10   4
+                                                                                                10                                              10                                                 104
+                                                                                                                                                                                                                                               5%,    99
+                                                                                                                                                                                                                                               10%, 99
+                             103                                                                103                                             103       (Hybrid, +33%                            103                                         15%, 99
+                                                                                                                                                          cost)
+                                                                          cy                                                        cy                                                 cy                                          cy          20%, 99
+                                                                       en                                                         en                                              en                                          en
+                             10   2                                 lat                         10   2                      lat                 10   2                         lat                 102                     lat                 25%, 99
+                                                               um                                                       m                                                  m                                           m
+                                                            nim                                                    nimu                                               nimu                                        nimu
+                                                         Mi                                                     Mi                                                 Mi                                          Mi
+                             101                                                                101                                             101                                                101
+                                      104                 105               106      107                 104     105                106   107            104        105                106   107         104    105                106   107
+                                                         Flow size (bytes)                                      Flow size (bytes)                                  Flow size (bytes)                           Flow size (bytes)
+
+                                       (a) 3:1 folded Clos                                                 (b) u = 7 expander                                    (c) RotorNet                                   (d) Opera
+Figure 9: FCTs for the Websearch workload. All networks are cost comparable except hybrid RotorNet, which is 1.33× more
+expensive. Opera carries all traffic over indirect paths, and supports up to 10% low-latency traffic load with near-equivalent FCTs
+to the 3:1 folded Clos and u = 7 expander.
+
+                                                    1                                                                                                            5.6                 Network scale and cost sensitivity
+                                                                                                                    Opera                                           Finally, we examine Opera’s relative performance across a
+                                                   0.8                                                              u = 7 exp.
+                                                                                                                                                                 range of network sizes and cost assumptions. We introduce a
+                                      Throuhgput
+
+
+
+
+                                                                                                                    3:1 F.C.
+                                                   0.6          4x                                                                                               parameter α, which is defined following [29] to be the cost of
+                                                   0.4
+                                                                                                                                                                 an Opera “port” (consisting of a ToR port, optical transceiver,
+                                                                                                                                                                 fiber, and circuit switch port) divided by the cost of a static net-
+                                                   0.2                                                                                                           work “port” (consisting of a ToR port, optical transceiver, and
+                                                                                                               2x
+                                                    0                                                                                                            fiber). A full description of this cost-normalization method is
+                                                             1%                   2.5%     5%            10%     20%                40%                          presented in Appendix A. If α > 1 (i.e. circuit switch ports
+                                                                                    Websearch load
+                                                                                                                                                                 are not free) then a cost-equivalent static network can use the
+Figure 10: Network throughput vs. Websearch traffic load                                                                                                         extra capital to purchase more packet switches and increase
+for a combined Websearch/Shuffle workload.                                                                                                                       its aggregate capacity.
+                                                                                                                                                                    We evaluated workloads previously analyzed in [29] using
+provisioned ToRs) to gain a factor of 2–4 in bulk capacity                                                                                                       htsim: (1) hot rack, which is a highly skewed workload where
+from its vastly lower effective bandwidth tax.                                                                                                                   one rack communicates with one other rack; (2) skew[0.1,1],
+   Facebook has reported that only 25% of traffic is attributed                                                                                                  (10% of racks are hot [29]), (3) skew[0.2,1] (20% hot); and
+to bulk-dominated Hadoop jobs, but also that the total average                                                                                                   (4) host permutation, where each host sends to one other non-
+network load is less than 1% [39]. Even if the other 75% of                                                                                                      rack-local host. For each workload, we considered a range
+traffic was solely low-latency flows, Opera can accommodate                                                                                                      of relative Opera port costs (reallocating any resulting cost
+this light overall load with little-to-no degradation in FCT                                                                                                     savings in the static networks to increase their capacity). We
+while significantly improving throughput for Hadoop traffic,                                                                                                     considered both k = 12 and k = 24 ToR radices, corresponding
+which has a high momentary peak load due to the correlated                                                                                                       to 648-host and 5,184-host networks. Figure 12 shows the
+start times of constituent flows.                                                                                                                                results for k = 24; the k = 12 case has nearly identical cost-
+                                                                                                                                                                 performance scaling and is presented in Appendix D, along
+5.5                                   Fault tolerance                                                                                                            with path length scaling analysis.
+   Next, we demonstrate Opera’s ability to maintain and re-                                                                                                         The throughput of the folded Clos topology is indepen-
+establish connectivity in the face of component failures by                                                                                                      dent of traffic pattern, whereas the throughput of the ex-
+injecting random link, ToR, and circuit switch failures into                                                                                                     pander topology decreases as workloads become less skewed.
+the network. We then step through the topology slices and                                                                                                        Opera’s throughput initially decreases with a decrease in skew,
+record (1) the number of ToR pairs that were disconnected in                                                                                                     then increases as the traffic becomes more uniform. As long
+the worst-case topology slice and (2) the number of unique                                                                                                       as α < 1.8 (Opera’s circuit switch ports cost less than a packet
+disconnected ToR pairs integrated across all slices. Figure 11                                                                                                   switch port populated with an optical transceiver), Opera de-
+shows that Opera can withstand about 4% of links failing, 7%                                                                                                     livers higher throughputs than either an expander or folded
+of ToRs failing, or 33% (2 out of 6) of circuit switches failing                                                                                                 Clos for permutation traffic and moderately skewed traffic
+without suffering any loss in connectivity. Opera’s robustness                                                                                                   (e.g. 20% of racks communicating). In the case of a single
+to failure stems from the good fault tolerance properties of ex-                                                                                                 hot rack, Opera offers comparable performance to a static
+pander graphs. As discussed in Appendix F, Opera has better                                                                                                      expander. In the case of shuffle (all-to-all) traffic, Opera deliv-
+fault tolerance than a 3:1 folded Clos, and is less tolerant than                                                                                                ers 2× higher throughput than either the expander or folded
+the u = 7 expander (which has higher fanout). Maintaining                                                                                                        Clos even for α = 2. As discussed further in Appendix A,
+connectivity under failure does require some degree of path                                                                                                      we believe α = 1.3 is achievable today with certain optical
+stretch in Opera; Appendix F discusses this in more detail.                                                                                                      switching technologies.
+                              0.2                                                                                   0.2                                                                                        1
+         Connectivity loss
+
+
+
+
+                                                                                               Connectivity loss
+
+
+
+
+                                                                                                                                                                                         Connectivity loss
+                                          Worst slice                                                                          Worst slice                                                                               Worst slice
+                             0.15         Across all slices                                                        0.15        Across all slices                                                             0.75        Across all slices
+
+                              0.1                                                                                   0.1                                                                                       0.5
+
+                             0.05                                                                                  0.05                                                                                      0.25
+
+                               0                                                                                     0                                                                                         0
+                                    1%          2.5%       5%        10%      20%      40%                                1%        2.5%         5%        10%      20%      40%                               1%          2.5%       5%          10%   20%          50%
+                                                         Links failed                                                                           ToRs failed                                                                     Circuit switches failed
+
+Figure 11: Fault tolerance in a 648-host, 108-rack Opera network with 6 circuit switches and k = 12 port ToRs. Connectivity
+loss is the fraction of disconnected ToR pairs. In cases involving ToR failures, connectivity loss refers to non-failed ToRs.
+
+                               1                                              1                                                         1                                               1
+    Throughput
+
+
+
+
+                     0.75                                                   0.75                                                    0.75                                              0.75                                                                   Opera
+                                                                                                                                                                                                                                                             Opera (all-to-all)
+                             0.5                                             0.5                                                     0.5                                               0.5
+                                                                                                                                                                                                                                                             expander
+                     0.25                                                   0.25                                                    0.25                                              0.25                                                                   folded Clos
+
+                               0                                              0                                                         0                                               0
+                                   1     1.25      1.5        1.75      2          1   1.25   1.5                     1.75      2           1       1.25      1.5    1.75         2          1                    1.25    1.5      1.75           2
+
+
+                Figure 12: Throughput for (left to right) hotrack, skew[0.1,1], skew[0.2,1], and permutation workloads for k = 24 ports.
+
+   Opera does not offer an advantage for skewed and permu-                                                                                                                   1
+tation workloads when the relative cost of its ports is signifi-                                                                                                            0.8
+cantly higher than packet switches (α > 2), or in deployments
+                                                                                                                                                                            0.6
+
+
+
+                                                                                                                                                                      CDF
+where more than 10% of the link rate is devoted to urgent,
+delay-intolerant traffic, as described in Section 5.3.                                                                                                                      0.4
+
+                                                                                                                                                                            0.2                                                       Without bulk traffic
+6                            Prototype                                                                                                                                                                                                With bulk traffic
+                                                                                                                                                                             0
+                                                                                                                                                                                  0                          10            20                30         40
+   Priority queueing plays an important role in Opera’s design,
+                                                                                                                                                                                                                         RTT ( s)
+ensuring that low-latency packets do not get buffered behind
+                                                                                                                                                           Figure 13: RTT values for low-latency traffic with and with-
+bulk packets in the end hosts and switches, and our simulation
+                                                                                                                                                           out bulk background traffic in the prototype.
+study reflects this design. In a real system, low-latency packets
+that arrive at a switch might temporarily buffer behind lower-                                                                                             processes: an MPI-based shuffle program patterned on the
+priority bulk packets that are being transmitted out an egress                                                                                             Hadoop workload, and a simple “ping-pong” application that
+port. To better understand the impact of this effect on the                                                                                                sends low-latency RDMA messages to a randomly selected
+end-to-end latency of Opera, we built a small-scale hardware                                                                                               receiver, which simply returns a response back to the sender.
+prototype.                                                                                                                                                 The relatively low sending rate of the ping-pong application
+   The prototype consists of eight ToR switches, each with                                                                                                 did not require us to implement NDP for this traffic.
+four uplinks connected to one of four emulated circuit
+switches (the same topology shown in Figure 5). All eight ToR                                                                                              6.1      End-to-end latency
+and four circuit switches are implemented as virtual switches                                                                                                 Figure 13 shows the observed application-level latency of
+within a single physical 6.5-Tb/s Barefoot Tofino switch. We                                                                                               sending a ping message from a random source to a random
+wrote a P4 program to emulate the circuit switches, which for-                                                                                             destination (and back). We plot this distribution both with and
+ward bulk packets arriving at an ingress port based on a state                                                                                             without bulk background traffic. The latency observed without
+register, regardless of the destination address of the packet.                                                                                             bulk traffic is due to a combination of the path length and the
+We connect the virtual ToR switches to the four virtual circuit                                                                                            time to forward a packet through Tofino’s P4 program, which
+switches using eight physical 100-Gb/s cables in loopback                                                                                                  we observe to be about 3 µs per hop, resulting in latency of
+mode (logically partitioned into 32 10-Gb/s links). Each vir-                                                                                              up to 9 µs depending on path length. The observed tail is
+tual ToR switch is connected via a cable to one attached end                                                                                               due to RoCE/MPI variance at the end hosts. In the presence
+host, which hosts a Mellanox ConnectX-5 NIC. There are                                                                                                     of bulk traffic, low-latency packets potentially need to queue
+eight such end hosts (one per ToR switch) each configured to                                                                                               behind bulk packets currently being sent from the egress port.
+run at 10 Gb/s.                                                                                                                                            Because we emulate circuit switches within the Barefoot
+   An attached control server periodically sends a packet to                                                                                               switch, each transit of a circuit-switch introduces additional
+the Tofino’s ASIC that updates its state register. After con-                                                                                              latency that would not be present in a deployment, adding
+figuring this register, the controller sends RDMA messages                                                                                                 additional latency. For our testbed there are as many as eight
+to each of the attached hosts, signaling that one of the emu-                                                                                              serialization points from source to destination, or 16 for each
+lated circuit switches has reconfigured. The end hosts run two                                                                                             ping-pong exchange. Each serialization point can introduce
+           #Racks      #Entries     % Utilization                  can. In the former case, Helios [16], Mordia [38], and C-
+             108         12,096         0.7                        Through [44] aim to reactively establish high-bandwidth con-
+             252         65,268         3.8                        nections in response to observed traffic patterns; they all rely
+             520        276,120        16.2                        on a separate packet-switched network to support low-latency
+             768        600,576        35.3                        traffic. RotorNet [34] relies on deterministic reconfiguration
+            1008       1,032,192       60.7                        to deliver constant bandwidth between all endpoints, and re-
+            1200       1,461,600       85.9                        quires endpoints inject traffic using Valiant load balancing to
+                                                                   support skewed traffic. RotorNet requires a separate packet-
+Table 1: Number of entries and resulting resource utilization
+                                                                   switched network for low latency traffic.
+for Opera rulesets for datacenters of varying sizes.
+                                                                      ProjecToR [20], on the other hand, always maintains a
+as much as 1.2 µs (one MTU at 10 Gb/s), or 19.2 µs in total,       “base mesh” of connected links that can handle low-latency
+as shown in Figure 13. The distribution is smooth because          traffic while it opportunistically reconfigures free-space links
+when low-latency packets buffer behind bulk packets currently      in response to changes in traffic patterns. The authors ini-
+exiting the switch, the amount of remaining time is effectively    tially evaluated the use of a random base network, ruling it
+a random variable.                                                 out due to poor support of skew. Instead, they proposed a
+                                                                   weighted matching of sources and sinks, though it is not clear
+6.2    Routing state scalability                                   what the expected diameter of that network would be in gen-
+   Opera requires more routing state than a static topology.       eral. Similar to ProjecToR, Opera maintains an “always on”
+A straightforward implementation would require the tables          base network which consists of a repeating sequence of time-
+in each switch to contain O(Nrack )2 entries as there are Nrack    varying expander graphs, which has a well-known structure
+topology slices and Nrack − 1 possible destinations within         and performance characteristics.
+each slice. We use Barefoot’s Capilano compiler tool to mea-          There are also reconfigurable network proposals that rely
+sure the size of the ruleset for various datacenter sizes, and     on multi-hop indirection to support low-latency traffic. In
+compare that size to the capacity of the Tofino 65x100GE           OSA [10], during reconfiguration some end-to-end paths may
+switch. The ruleset consists of both bulk and low-latency          not be available, and so some circuit-switch ports can be
+non-rack-local rules. The resulting number of rules and the        reserved specifically to ensure connectivity for low-latency
+percent utilization of the switch’s memory are shown in Ta-        traffic. Megaswitch [11] could potentially support low-latency
+ble 1. Because the practical rulesize limit may be lower than      traffic in a similar manner.
+the compiler-predicted size due to hash collisions within the
+switch, we loaded the generated rules into a physical switch to
+validate that the rules would fit into the resource constraints.
+                                                                   8    Conclusions
+These results show that today’s hardware is capable of hold-          Static topologies such as oversubscribed folded-Clos and
+ing the rules needed to implement Opera, while also leaving        expander graphs support low-latency traffic but have lim-
+spare capacity for additional non-Opera rules.                     ited overall network bandwidth. Recently proposed dynamic
+                                                                   topologies provide high bandwidth, but cannot support low-
+7     Related work                                                 latency traffic. In this paper, we propose Opera, which is a
+   Opera builds upon previous network designs focused on           topology that implements a series of time-varying expander
+cluster and low-latency environments. In addition to the           graphs that support low-latency traffic, and when integrated
+folded-Clos and expander graph topologies described thus           over time, provide direct connections between all endpoints
+far, a number of additional static and dynamic network topolo-     to deliver high throughput to bulk traffic. Opera can deliver a
+gies have been proposed for clusters and datacenters.              4× increase in throughput for shuffle workloads and a 60%
+                                                                   increase in supported load for skewed datacenter workloads
+Static topologies: Dragonfly [30] and SlimFly [8] topolo-          compared to cost-equivalent static networks, all without ad-
+gies connect localized pools of high cross-section bandwidth       versely impacting the flow completion times of short flows.
+with a sparse inter-cluster set of links, and have been adopted
+in HPC environments. Diamond [12] and WaveCube [9] stati-
+cally interconnect switches with optical wavelength MUXes,         Acknowledgments
+resulting in a connected topology without reconfiguration.
+                                                                      This work is supported by the Department of Energy
+Quartz [32] interconnects switches into rings, and relies on
+                                                                   through grant ARPA-E DE-AR000084, and by the National
+multi-hop forwarding for low-latency traffic.
+                                                                   Science Foundation through grants CNS-1564185, CNS-
+Dynamic topologies: Several dynamic network topologies             1553490, CSR-1629973, and CNS-1911104. We would like
+have been proposed, which we can group into two categories:        to thank our shepherd, Manya Ghobadi, as well as the anony-
+those that cannot support low-latency traffic and those that       mous NSDI reviewers for their useful feedback.
+References                                                            Networked Systems Design and Implementation, pages
+ [1] IEEE standard for a precision clock synchronization pro-         18–18, San Jose, CA, 2012.
+     tocol for networked measurement and control systems.        [11] Li Chen, Kai Chen, Zhonghua Zhu, Minlan Yu, George
+     IEEE Std 1588-2008 (Revision of IEEE Std 1588-2002),             Porter, Chunming Qiao, and Shan Zhong. Enabling
+     pages 1–300, July 2008.                                          wide-spread communications on optical fabric with
+ [2] Mohammad Al-Fares, Alex Loukissas, and Amin Vah-                 MegaSwitch. In 14th USENIX Symposium on Net-
+     dat. A scalable, commodity, data center network archi-           worked Systems Design and Implementation, pages 577–
+     tecture. In Proceedings of the ACM SIGCOMM Confer-               593, Boston, MA, 2017.
+     ence, Seattle, WA, August 2008.                             [12] Yong Cui, Shihan Xiao, Xin Wang, Zhenjie Yang, Chao
+                                                                      Zhu, Xiangyang Li, Liu Yang, and Ning Ge. Diamond:
+ [3] Mohammad Al-Fares, Sivasankar Radhakrishnan,
+                                                                      Nesting the data center network with wireless rings in
+     Barath Raghavan, Nelson Huang, and Amin Vahdat.
+                                                                      3D space. In 13th USENIX Symposium on Networked
+     Hedera: Dynamic Flow Scheduling for Data Center
+                                                                      Systems Design and Implementation, pages 657–669,
+     Networks. In Proceedings of the 7th ACM/USENIX
+                                                                      Santa Clara, CA, 2016.
+     Symposium on Networked Systems Design and
+     Implementation (NSDI), San Jose, CA, April 2010.            [13] Jeffrey Dean and Sanjay Ghemawat. MapReduce: Sim-
+                                                                      plified data processing on large clusters. In Proceed-
+ [4] Mohammad Alizadeh, Albert Greenberg, David A.
+                                                                      ings of the 6th Conference on Symposium on Opearting
+     Maltz, Jitendra Padhye, Parveen Patel, Balaji Prabhakar,
+                                                                      Systems Design & Implementation, pages 10–10, San
+     Sudipta Sengupta, and Murari Sridharan. Data center
+                                                                      Francisco, CA, 2004.
+     TCP (DCTCP). In Proceedings of the ACM SIGCOMM
+     Conference, pages 63–74, New Delhi, India, 2010.            [14] Nandita Dukkipati and Nick McKeown. Why flow-
+                                                                      completion time is the right metric for congestion con-
+ [5] Mohammad Alizadeh, Abdul Kabbani, Tom Edsall, Bal-
+                                                                      trol. SIGCOMM Comput. Commun. Rev., 36(1):59–62,
+     aji Prabhakar, Amin Vahdat, and Masato Yasuda. Less
+                                                                      January 2006.
+     is more: Trading a little bandwidth for ultra-low latency
+     in the data center. In Proceedings of the 9th USENIX        [15] Facebook.           Introducing data center fab-
+     Conference on Networked Systems Design and Imple-                ric.           https://engineering.fb.com/production-
+     mentation, pages 19–19, San Jose, CA, 2012.                      engineering/introducing-data-center-fabric-the-
+                                                                      next-generation-facebook-data-center-network/, 2019.
+ [6] N Alon. Eigen values and expanders. Combinatorica,
+     6(2):83–96, January 1986.                                   [16] Nathan Farrington, George Porter, Sivasankar Radhakr-
+                                                                      ishnan, Hamid Bazzaz, Vikram Subramanya, Yeshaiahu
+ [7] Wei Bai, Li Chen, Kai Chen, Dongsu Han, Chen Tian,
+                                                                      Fainman, George Papen, and Amin Vahdat. Helios: A
+     and Hao Wang. Information-agnostic flow scheduling
+                                                                      hybrid electrical/optical switch architecture for modular
+     for commodity data centers. In 12th USENIX Sympo-
+                                                                      data centers. In Proceedings of the ACM SIGCOMM
+     sium on Networked Systems Design and Implementation,
+                                                                      Conference, New Delhi, India, August 2010.
+     pages 455–468, Oakland, CA, 2015.
+                                                                 [17] Joseph E. Ford, Yeshayahu Fainman, and Sing H. Lee.
+ [8] Maciej Besta and Torsten Hoefler. Slim fly: A cost ef-
+                                                                      Reconfigurable array interconnection by photorefractive
+     fective low-diameter network topology. In Proceedings
+                                                                      correlation. Appl. Opt., 33(23):5363–5377, Aug 1994.
+     of the International Conference for High Performance
+     Computing, Networking, Storage and Analysis, pages          [18] The Apache Software Foundation. Apache Hadoop.
+     348–359, New Orleans, Louisana, 2014.                            https://hadoop.apache.org/, 2018.
+ [9] K. Chen, X. Wen, X. Ma, Y. Chen, Y. Xia, C. Hu,             [19] Peter X. Gao, Akshay Narayan, Gautam Kumar, Rachit
+     and Q. Dong. Wavecube: A scalable, fault-tolerant,               Agarwal, Sylvia Ratnasamy, and Scott Shenker. pHost:
+     high-performance optical data center architecture. In            Distributed near-optimal datacenter transport over com-
+     IEEE Conference on Computer Communications (IN-                  modity network fabric. In Proceedings of the 11th
+     FOCOM), pages 1903–1911, April 2015.                             ACM Conference on Emerging Networking Experiments
+                                                                      and Technologies, pages 1:1–1:12, Heidelberg, Germany,
+[10] Kai Chen, Ankit Singlay, Atul Singhz, Kishore Ra-                2015.
+     machandranz, Lei Xuz, Yueping Zhangz, Xitao Wen,
+     and Yan Chen. OSA: An optical switching architecture        [20] Monia Ghobadi, Ratul Mahajan, Amar Phanishayee,
+     for data center networks with unprecedented flexibil-            Nikhil Devanur, Janardhan Kulkarni, Gireeja Ranade,
+     ity. In Proceedings of the 9th USENIX Conference on              Pierre-Alexandre Blanche, Houman Rastegarfar,
+     Madeleine Glick, and Daniel Kilper. ProjecToR: Agile             the Conference of the ACM Special Interest Group on
+     reconfigurable data center interconnect. In Proceedings          Data Communication, pages 281–294, Los Angeles, CA,
+     of the ACM SIGCOMM Conference, pages 216–229,                    USA, 2017.
+     Florianopolis, Brazil, 2016.
+                                                                 [30] John Kim, Wiliam J. Dally, Steve Scott, and Dennis Abts.
+[21] Albert Greenberg, James R. Hamilton, Navendu Jain,               Technology-driven, highly-scalable dragonfly topology.
+     Srikanth Kandula, Changhoon Kim, Parantap Lahiri,                In Proceedings of the 35th Annual International Sympo-
+     David A. Maltz, Parveen Patel, and Sudipta Sengupta.             sium on Computer Architecture, pages 77–88, Beijing,
+     VL2: A scalable and flexible data center network. In Pro-        China, 2008.
+     ceedings of the ACM SIGCOMM Conference on Data
+     Communication, pages 51–62, Barcelona, Spain, 2009.         [31] He Liu, Feng Lu, Alex Forencich, Rishi Kapoor,
+                                                                      Malveeka Tewari, Geoffrey M. Voelker, George Papen,
+[22] Matthew P. Grosvenor, Malte Schwarzkopf, Ionel Gog,              Alex C. Snoeren, and George Porter. Circuit Switching
+     Robert N. M. Watson, Andrew W. Moore, Steven Hand,               Under the Radar with REACToR. In Proceedings of the
+     and Jon Crowcroft. Queues don’t matter when you can              11th ACM/USENIX Symposium on Networked Systems
+     jump them! In Proceedings of the 12th USENIX Confer-             Design and Implementation (NSDI), pages 1–15, Seattle,
+     ence on Networked Systems Design and Implementation,             WA, April 2014.
+     pages 1–14, Oakland, CA, 2015.
+                                                                 [32] Yunpeng James Liu, Peter Xiang Gao, Bernard Wong,
+[23] Navid Hamedazimi, Zafar Qazi, Himanshu Gupta, Vyas               and Srinivasan Keshav. Quartz: A new design element
+     Sekar, Samir R. Das, Jon P. Longtin, Himanshu Shah,              for low-latency DCNs. In Proceedings of the ACM
+     and Ashish Tanwer. Firefly: A reconfigurable wireless            Conference on SIGCOMM, pages 283–294, Chicago,
+     data center fabric using free-space optics. In Proceed-          Illinois, USA, 2014.
+     ings of the ACM Conference on SIGCOMM, pages 319–
+     330, Chicago, Illinois, USA, 2014.                          [33] W. M. Mellette, G. M. Schuster, G. Porter, G. Papen,
+                                                                      and J. E. Ford. A scalable, partially configurable optical
+[24] Mark Handley, Costin Raiciu, Alexandru Agache, An-               switch for data center networks. Journal of Lightwave
+     drei Voinescu, Andrew W. Moore, Gianni Antichi, and              Technology, 35(2):136–144, Jan 2017.
+     Marcin Wójcik. Re-architecting datacenter networks
+     and stacks for low latency and high performance. In         [34] William M. Mellette, Rob McGuinness, Arjun Roy, Alex
+     Proceedings of the Conference of the ACM Special Inter-          Forencich, George Papen, Alex C. Snoeren, and George
+     est Group on Data Communication, pages 29–42, Los                Porter. RotorNet: a scalable, low-complexity, optical
+     Angeles, CA, USA, 2017.                                          datacenter network. In Proceedings of the ACM SIG-
+                                                                      COMM Conference, Los Angeles, California, August
+[25] Shlomo Hoory, Nathan Linial, and Avi Wigderson. Ex-
+                                                                      2017.
+     pander graphs and their applications. BULL. AMER.
+     MATH. SOC., 43(4):439–561, 2006.                            [35] William M. Mellette, Alex C. Snoeren, and George
+                                                                      Porter. P-FatTree: A multi-channel datacenter network
+[26] Ht-sim. The htsim simulator. https://github.com/
+                                                                      topology. In Proceedings of the 15th ACM Workshop
+     nets-cs-pub-ro/NDP/wiki/NDP-Simulator, 2018.
+                                                                      on Hot Topics in Networks (HotNets-XV), Atlanta, GA,
+[27] Sangeetha Abdu Jyothi, Ankit Singla, P. Brighten God-            November 2016.
+     frey, and Alexandra Kolla. Measuring and understand-
+     ing throughput of network topologies. In Proceedings        [36] Behnam Montazeri, Yilong Li, Mohammad Alizadeh,
+     of the International Conference for High Performance             and John Ousterhout. Homa: A receiver-driven low-
+     Computing, Networking, Storage and Analysis, pages               latency transport protocol using network priorities. In
+     65:1–65:12, Salt Lake City, Utah, 2016.                          Proceedings of the Conference of the ACM Special In-
+                                                                      terest Group on Data Communication, pages 221–235,
+[28] Srikanth Kandula, Jitendra Padhye, and Paramvir Bahl.            Budapest, Hungary, 2018.
+     Flyways to de-congest data center networks. In Pro-
+     ceedings of the 8th ACM Workshop on Hot Topics in           [37] Radhika Niranjan Mysore, Andreas Pamboris, Nathan
+     Networks (HotNets-VIII), New York City, NY, October              Farrington, Nelson Huang, Pardis Miri, Sivasankar Rad-
+     2009.                                                            hakrishnan, Vikram Subramanya, and Amin Vahdat.
+                                                                      Portland: A scalable fault-tolerant layer 2 data cen-
+[29] Simon Kassing, Asaf Valadarsky, Gal Shahaf, Michael              ter network fabric. In Proceedings of the ACM SIG-
+     Schapira, and Ankit Singla. Beyond fat-trees without             COMM Conference on Data Communication, pages 39–
+     antennae, mirrors, and disco-balls. In Proceedings of            50, Barcelona, Spain, 2009.
+[38] George Porter, Richard Strong, Nathan Farrington, Alex    Appendix
+     Forencich, Pang-Chen Sun, Tajana Rosing, Yeshaiahu
+     Fainman, George Papen, and Amin Vahdat. Integrating
+                                                               A    Cost-normalization approach
+     microsecond circuit switching into the data center. In       In this section, we detail the method we used to analyze
+     Proceedings of the ACM SIGCOMM Conference, Hong           a range of cost-equivalent network topologies at various net-
+     Kong, China, August 2013.                                 work scales and technology cost points. We begin by defining
+                                                               α as the cost of an Opera “port” (consisting of a ToR port,
+[39] Arjun Roy, Hongyi Zeng, Jasmeet Bagga, George Porter,     optical transceiver, fiber, and circuit switch port) divided by
+     and Alex C. Snoeren. Inside the social network’s (data-   the cost of a static network “port” (consisting of a ToR port,
+     center) network. In Proceedings of the ACM SIGCOMM        optical transceiver, and fiber), following [29].
+     Conference, London, England, August 2015.                    We can also interpret α as the cost of the “core” ports (i.e.
+                                                               upward-facing ToR ports and above) per edge port (i.e. server-
+[40] Vishal Shrivastav, Asaf Valadarsky, Hitesh Ballani,       facing ToR port). Core ports drive the network cost because
+     Paolo Costa, Ki Suh Lee, Han Wang, Rachit Agarwal,        they require optical transceivers. Thus, for a folded Clos we
+     and Hakim Weatherspoon. Shoal: A lossless network for     can write α = 2(T − 1)/F (where T is the number of tiers
+     high-density and disaggregated racks. Technical report,   and F is the oversubscription factor). For a static expander,
+     Cornell, https://hdl.handle.net/1813/49647, 2017.         we can write α = u/(k − u) (where u is the number of ToR
+                                                               uplinks and k is the ToR radix).
+[41] Arjun Singh, Joon Ong, Amit Agarwal, Glen Anderson,          We use a T = 3 three tier (i.e. three layer) folded Clos as
+     Ashby Armistead, Roy Bannon, Seb Boving, Gaurav           the normalizing basis and keep the packet switch radix (k)
+     Desai, Bob Felderman, Paulie Germano, Anand Kana-         and number of hosts (H) constant for each point of network
+     gala, Jeff Provost, Jason Simmons, Eiichi Tanda, Jim      comparison. To determine the number of hosts as a function
+     Wanderer, Urs Hölzle, Stephen Stuart, and Amin Vah-       of k and α, we first solve the for the oversubscription factor
+     dat. Jupiter rising: A decade of clos topologies and      as a function of α: F = 2(T − 1)/α (note T = 3). Then, we
+     centralized control in google’s datacenter network. In    find the number of hosts H in a folded Clos as a function
+     Proceedings of the ACM Conference on Special Interest     of F, k, and α: H = (4F/(F + 1))(k/2)T (note T = 3, and
+     Group on Data Communication, pages 183–197, Lon-          F is a function of α). This allows us to compare networks
+     don, United Kingdom, 2015.                                for various values of k and α, but we also estimate α given
+[42] Ankit Singla, Chi-Yao Hong, Lucian Popa, and              technology assumptions described below.
+     P. Brighten Godfrey. Jellyfish: Networking data centers      Opera’s cost hinges largely on the circuit switching tech-
+     randomly. In Proceedings of the 9th USENIX Confer-        nology used. While a wide variety of technologies could be
+     ence on Networked Systems Design and Implementation,      used in principle, using optical rotor switches [34] is likely
+     pages 17–17, San Jose, CA, 2012.                          the most cost-effective because (1) they provide low optical
+                                                               signal attenuation (about 3 dB) [33], and (2) they are com-
+[43] Asaf Valadarsky, Gal Shahaf, Michael Dinitz, and          patible with either single mode or multimode signaling by
+     Michael Schapira.      Xpander: Towards optimal-          virtue of their imaging-relay-based design [33]. These factors
+     performance datacenters. In Proceedings of the 12th       mean that Opera can use the same (cost) multimode or simgle-
+     International on Conference on Emerging Networking        mode transceivers used in traditional networks, unlike many
+     EXperiments and Technologies, pages 205–219, Irvine,      other optical network proposals that require expensive and
+     California, USA, 2016.                                    sophisticated telecom grade gear such as wavelength tunable
+                                                               transceivers or optical amplifiers. Based on the cost estimates
+[44] Guohui Wang, David G. Andersen, Michael Kaminsky,         of commodity components taken from [29] and rotor switch
+     Konstantina Papagiannaki, T.S. Eugene Ng, Michael         components (summarized in Table 2), we approximate that
+     Kozuch, and Michael Ryan. c-through: Part-time optics     an Opera port costs about 1.3× more than a static network
+     in data centers. In Proceedings of the ACM SIGCOMM        port (i.e. α=1.3).
+     Conference, pages 327–338, New Delhi, India, 2010.
+                                                               B    Hybrid cost-performance tradeoff
+[45] Xia Zhou, Zengbin Zhang, Yibo Zhu, Yubo Li, Saipriya         In Section 5, we evaluated the performance of a hybrid
+     Kumar, Amin Vahdat, Ben Y. Zhao, and Haitao Zheng.        RotorNet which faced one of the six available ToR uplinks to
+     Mirror mirror on the ceiling: Flexible wireless links     a multi-stage packet switched network (for 1.33× the cost of
+     for data centers. In Proceedings of the ACM SIG-          the other networks evaluated). Here, we consider the tradeoff
+     COMM Conference on Applications, Technologies, Ar-        between FCT and cost for a broader range of hybrid packet
+     chitectures, and Protocols for Computer Communica-        switched bandwidths. To consider small fractions of packet
+     tion, pages 443–454, Helsinki, Finland, 2012.             switched bandwidth, we allow the bandwidth of a single ToR
+                                                               uplink to be split arbitrarily between the packet and circuit
+                                                                                                                            30
+
+
+
+
+                                                                                                      Relative cycle time
+                                                                                                                            25    No groups
+                                                                                                                                  6 circuit switches per group
+                                                                                                                            20
+                                                                                                                            15
+                                   Component                                Static    Opera                                 10
+                                   SR transceiver                           $80       $80                                   5
+                                                                                                                            0
+                                   Optical fiber ($0.3/m)                   $45       $45                                    12       24            36           48   60
+                                   ToR port                                 $90       $90                                                      ToR radix (k)
+                                   Optical fiber array                      -         $30 †
+                                   Optical lenses                           -         $15 †   Figure 15: Relative cycle time is improved at larger scale by
+                                   Beam-steering element                    -         $5 †    grouping circuit switches and allowing one switch in each
+                                   Optical mapping                          -         $10 †   group to reconfigure simultaneously.
+                                   Total                                    $215      $275
+                                   α ratio                                  1         1.3
+                                                                                              networks. Figure 14 shows the resulting tradeoff between
+Table 2: Cost per “port” for a static network vs. Opera. A                                    cost and the FCTs for 1 kB flows in the Datamining workload
+“port” in a static network consists of a packet switch port,                                  running at 25% load (similar trends were observed for other
+optical transceiver, and fiber. A “port” in Opera consists of                                 loads and flow sizes). As cost is reduced in hybrid RotorNet
+a packet switched (ToR) port, optical transceiver, and fiber,                                 (by allocating a smaller percent of total network bandwidth to
+as well as the components needed to build a rotor switch.                                     the packet switched network), FCTs begin to rise substantially
+The cost of rotor switch components is amortized across the                                   due to increased network congestion.
+number of ports on a given rotor switch, which can be 100s                                    C    Reducing cycle time at scale
+or 1,000s; we present values in the table assuming 512 port                                      Larger Opera networks are enabled by higher radix ToR
+rotor switches. († per duplex fiber port)                                                     switches, which commensurately increase the number of cir-
+                                                                                              cuit switches. To prevent the cycle time from scaling quadrat-
+                                                                                              ically with the ToR radix, we allow multiple circuit switches
+                                                                                              to reconfigure simultaneously (ensuring that the remaining
+                                                                                              switches deliver a fully-connected network at all times). As
+                                                                                              an example, doubling the ToR radix doubles the number of
+                                                                                              circuit switches, but presents the opportunity to cut the cycle
+                                                                                              time in half by reconfiguring two circuit switches at a time.
+                                                                                              This approach offers linear scaling in the cycle time with
+                                   105                                                        the ToR radix, as shown in Figure 15. Assuming we divide
+       Flow completion time ( s)
+
+
+
+
+                                                (Non-hybrid)                     RotorNet
+                                                                                 Opera        circuit switches into groups of 6, parallelizing the cycle of
+                                   104                                                        each group, the cycle time increases by a factor of 6 from a
+                                                                (Hybrid)                      k = 12 (648-host network) to a k = 64 (98,304-host network),
+                                   103                (4%)                                    corresponding to a flow length cutoff for “bulk” flows of 90
+                                                               (8%)
+                                                                            (13%)
+                                                                                              MB in the latter case.
+                                        2
+                                   10                                                 (17%)
+                                                                                              D    Additional scaling analysis
+                                                                                                 Figure 16 shows the performance-cost scaling trends for
+                                   101
+                                                                                              various traffic patterns for networks with k = 12 port ToRs.
+                                            1            1.1          1.2            1.3      Comparing with Figure 12, we observed nearly identical per-
+                                                 Relative cost of hybrid RotorNet             formance between networks with k = 12 and k = 24, indi-
+Figure 14: Flow completion times as a function of the cost                                    cating the (cost-normalized) network performance is nearly
+incurred by adding more packet switched bandwidth to a                                        independent of scale for all networks considered (folded Clos,
+hybrid RotorNet. The FCTs for Opera are shown for reference.                                  static expanders, and Opera).
+FCTs are shown for 1 kB flows in the Datamining workload                                         To analyze this result at a more fundamental level, we
+running at 25% load. The percent values for hybrid RotorNet                                   evaluated the average and worst-case path lengths for ToR
+indicate the percent of total network bandwidth allocated to                                  radices between k = 12 and k = 48 for both Opera and static
+the packet switched portion of the network.                                                   expanders at various cost points (α). Figure 17 shows that
+                                                                                              the average path lengths converge for large network sizes
+                                                                                              (the worst-case path length for all networks including Opera
+                                                                                              was 4 ToR-to-ToR hops for k = 24 and above). Given that
+                                                                                              the network performance properties of static expanders are
+                1                                                    1                                        1                                                     1
+ Throughput
+
+
+              0.75                                                 0.75                                     0.75                                                  0.75                                                       Opera
+                                                                                                                                                                                                                             Opera (all-to-all)
+               0.5                                                  0.5                                      0.5                                                   0.5
+                                                                                                                                                                                                                             expander
+              0.25                                                 0.25                                     0.25                                                  0.25                                                       folded Clos
+
+                0                                                    0                                        0                                                     0
+                     1                   1.25   1.5   1.75     2          1   1.25   1.5      1.75      2          1   1.25       1.5    1.75                 2          1        1.25     1.5        1.75      2
+
+
+
+          Figure 16: Throughput for (left to right) hotrack, skew[0.1,1], skew[0.2,1], and permutation workloads for k = 24 ports.
+
+
+                                         4                                                                                                                6
+                                                                              Opera                                                                                  Opera                                     Worst-cases
+                                                                              expander     =1                                                             5                                                    Averages
+                     Avg. path length
+
+
+
+
+                                        3.5                                   expander     = 1.4
+                                                                              expander     =2
+
+
+
+
+                                                                                                                                            Path Length
+                                                                                                                                                          4
+                                                                              expander     =3
+                                         3
+                                                                                                                                                          3
+
+                                        2.5                                                                                                               2
+                                                                                                                                                                         Static          Static       Static        Static
+                                                                                                                                                          1              u=5             u=6          u=7           u=8
+                                         2
+                                          12             24                   36                   48
+                                                             ToR radix (k)                                                                                0
+                                                                                                                                                          0.5             1         1.5           2          2.5        3
+                                                                                                                                                                                     Spectral Gap
+Figure 17: Path lengths for different network sizes (from
+k = 12 with ≈ 650 hosts to k = 48 with ≈ 98,000 hosts) and                                                                    Figure 18: Average and worst-case path lengths and spectral
+relative cost assumptions (α).                                                                                                gap for Opera and static expander networks. All networks
+                                                                                                                              use k = 12-port ToR switches and have between 644 and 650
+                                                                                                                              hosts. Each data point for Opera corresponds to one of its 108
+correlated with their path length properties [6], Figure 17
+                                                                                                                              topology slices.
+supports our observation that the cost-performance properties
+of the networks do not change substantially with network size.
+E              Spectral efficiency and path lengths                                                                           good performance despite the fact that we have imposed addi-
+   The spectral gap of a network is a graph-theoretic metric                                                                  tional constraints to support bulk traffic with low bandwidth
+indicating how close a graph is to an optimal Ramanujan                                                                       tax: unlike a static expander, Opera must provide a set of
+expander [25]. Larger spectral gaps imply better expansion.                                                                   Nracks = 108 expanders across time, and those expanders are
+We evaluated the spectral gap for each the 108 topology slices                                                                constructed from an underlying set of disjoint matchings.
+in the example 648-host 108-rack Opera network analyzed in                                                                    F         Additional failure analysis
+the text, and compared it to the spectral gaps of a number or                                                                    Opera recomputes paths to route around failed links, ToRs,
+randomly-generated static expanders with varying d:u ratios.                                                                  and circuit switches, and in general these paths will be longer
+All networks used k = 12 radix ToRs and were constrained to                                                                   than those under zero failures. Figure 19 shows the correlation
+have a nearly-equal number of hosts. The results are shown                                                                    between the degree of each type of failure and the average
+in Figure 18. Note that expanders with larger u require more                                                                  and maximum path length (taken across all topology slices).
+ToR switches (i.e., cost more) to support the same number of                                                                     For reference, we also analyzed the fault tolerance proper-
+hosts.                                                                                                                        ties of the 3:1 folded Clos and u = 7 expander discussed in
+   Interestingly, when the number of hosts is held constant, we                                                               the paper. Figure 20 shows the results for the 3:1 Clos and
+observe that the average and worst-case path length is not a                                                                  Figure 21 shows results for the u = 7 expander. We note that
+strong function of the spectral gap. Further, we see that Opera                                                               Opera has better fault tolerance properties than the 3:1 folded
+comes very close to the best average path length achievable                                                                   Clos, but the u = 7 expander is better yet. This is not surpris-
+with a static expander, indicating that it makes good use of                                                                  ing considering the u = 7 expander has significantly more
+the ToR uplinks in each topology slice. Opera achieves this                                                                   links and switches, as well as higher fanout at each ToR.
+                     15                                                                                                 15                                                                                                 15
+   ToR-to-ToR hops
+
+
+
+
+                                                                                                      ToR-to-ToR hops
+
+
+
+
+                                                                                                                                                                                                         ToR-to-ToR hops
+                               Average                                                                                            Average                                                                                         Average
+                               Worst case                                                                                         Worst case                                                                                      Worst case
+                     10                                                                                                 10                                                                                                 10
+
+                     5                                                                                                  5                                                                                                  5
+
+                     0                                                                                                  0                                                                                                  0
+                          1%      2.5%        5%                      10%        20%     40%                                 1%         2.5%     5%                     10%        20%     40%                             1%       2.5%       5%    10%     20%   40%
+                                            Links failed                                                                                       ToRs failed                                                                              Circuit switches failed
+
+
+Figure 19: Average and worst-case path length of a 108-rack Opera network with 6 circuit switches and k = 12 port ToRs,
+for various failure conditions. Path length is reported for all finite-length paths. Figure 11 indicates how many ToR-pairs are
+disconnected (i.e. have infinite path length).
+
+
+
+
+                                                                     0.2                                                                                                15
+
+
+
+
+                                                                                                                                                      ToR-to-ToR hops
+                                                Connectivity loss
+
+
+
+
+                                                                                                                                                                                   Average
+                                                                    0.15                                                                                                           Worst case
+                                                                                                                                                                        10
+                                                                     0.1
+                                                                                                                                                                         5
+                                                                    0.05
+
+                                                                      0                                                                                                  0
+                                                                           1%      2.5%         5%                  10%           20%      40%                               1%          2.5%      5%                      10%    20%      40%
+                                                                                              Links failed                                                                                       Links failed
+                                                                     0.2                                                                                                15
+                                                                                                                                                      ToR-to-ToR hops
+                                                Connectivity loss
+
+
+
+
+                                                                                                                                                                                   Average
+                                                                    0.15                                                                                                           Worst case
+                                                                                                                                                                        10
+                                                                     0.1
+                                                                                                                                                                         5
+                                                                    0.05
+
+                                                                      0                                                                                                  0
+                                                                           1%          2.5%      5%                     10%       20%      40%                                1%         2.5%       5%                      10%   20%      40%
+                                                                                          Switches failed                                                                                       Switches failed
+
+
+Figure 20: Connectivity loss and impact on path lengths in the 3:1 folded Clos for link failures (top two) and ToR failures
+(bottom two).
+
+
+
+
+                                                                     0.2                                                                                                15
+                                                                                                                                                      ToR-to-ToR hops
+                                                Connectivity loss
+
+
+
+
+                                                                                                                                                                                   Average
+                                                                    0.15                                                                                                           Worst case
+                                                                                                                                                                        10
+                                                                     0.1
+                                                                                                                                                                         5
+                                                                    0.05
+
+                                                                      0                                                                                                  0
+                                                                           1%      2.5%         5%                  10%           20%      40%                               1%          2.5%      5%                      10%    20%      40%
+                                                                                              Links failed                                                                                       Links failed
+                                                                     0.2                                                                                                15
+                                                                                                                                                      ToR-to-ToR hops
+                                                Connectivity loss
+
+
+
+
+                                                                                                                                                                                   Average
+                                                                    0.15                                                                                                           Worst case
+                                                                                                                                                                        10
+                                                                     0.1
+                                                                                                                                                                         5
+                                                                    0.05
+
+                                                                      0                                                                                                  0
+                                                                            1%         2.5%      5%                     10%       20%      40%                                1%          2.5%      5%                      10%   20%      40%
+                                                                                              ToRs failed                                                                                        ToRs failed
+
+
+Figure 21: Connectivity loss and impact on path lengths in the u = 7 expander for link failures (top two) and ToR failures
+(bottom two).
+

@@ -1,0 +1,1135 @@
+             VL2: A Scalable and Flexible Data Center Network
+                               Albert Greenberg                       James R. Hamilton                   Navendu Jain
+                               Srikanth Kandula                        Changhoon Kim                     Parantap Lahiri
+                                David A. Maltz                          Parveen Patel                   Sudipta Sengupta
+                                                                       Microsoft Research
+
+Abstract                                                                                  Agility promises improved risk management and cost savings.
+To be agile and cost effective, data centers should allow dynamic re-                Without agility, each service must pre-allocate enough servers to
+source allocation across large server pools. In particular, the data                 meet difficult to predict demand spikes, or risk failure at the brink
+center network should enable any server to be assigned to any ser-                   of success. With agility, the data center operator can meet the fluc-
+vice. To meet these goals, we present VL, a practical network archi-                tuating demands of individual services from a large shared server
+tecture that scales to support huge data centers with uniform high                   pool, resulting in higher server utilization and lower costs.
+capacity between servers, performance isolation between services,                         Unfortunately, the designs for today’s data center network pre-
+and Ethernet layer- semantics. VL uses () flat addressing to allow                vent agility in several ways. First, existing architectures do not
+service instances to be placed anywhere in the network, () Valiant                  provide enough capacity between the servers they interconnect.
+Load Balancing to spread traffic uniformly across network paths,                     Conventional architectures rely on tree-like network configurations
+and () end-system based address resolution to scale to large server                 built from high-cost hardware. Due to the cost of the equipment,
+pools, without introducing complexity to the network control plane.                  the capacity between different branches of the tree is typically over-
+VL’s design is driven by detailed measurements of traffic and fault                 subscribed by factors of : or more, with paths through the highest
+data from a large operational cloud service provider. VL’s imple-                   levels of the tree oversubscribed by factors of : to :. This lim-
+mentation leverages proven network technologies, already available                   its communication between servers to the point that it fragments the
+at low cost in high-speed hardware implementations, to build a scal-                 server pool — congestion and computation hot-spots are prevalent
+able and reliable network architecture. As a result, VL networks                    even when spare capacity is available elsewhere. Second, while data
+can be deployed today, and we have built a working prototype. We                     centers host multiple services, the network does little to prevent a
+evaluate the merits of the VL design using measurement, analysis,                   traffic flood in one service from affecting the other services around
+and experiments. Our VL prototype shuffles . TB of data among                     it — when one service experiences a traffic flood,it is common for all
+ servers in  seconds – sustaining a rate that is  of the max-                those sharing the same network sub-tree to suffer collateral damage.
+imum possible.                                                                       Third, the routing design in conventional networks achieves scale by
+                                                                                     assigning servers topologically significant IP addresses and dividing
+Categories and Subject Descriptors: C.. [Computer-Communi-                         servers among VLANs. Such fragmentation of the address space
+cation Network]: Network Architecture and Design                                     limits the utility of virtual machines, which cannot migrate out of
+General Terms: Design, Performance, Reliability                                      their original VLAN while keeping the same IP address. Further,
+Keywords: Data center network, commoditization                                       the fragmentation of address space creates an enormous configura-
+                                                                                     tion burden when servers must be reassigned among services, and
+                                                                                     the human involvement typically required in these reconfigurations
+1. INTRODUCTION                                                                      limits the speed of deployment.
+     Cloud services are driving the creation of data centers that hold                    To overcome these limitations in today’s design and achieve
+tens to hundreds of thousands of servers and that concurrently sup-                  agility, we arrange for the network to implement a familiar and
+port a large number of distinct services (e.g., search, email, map-                  concrete model: give each service the illusion that all the servers
+reduce computations, and utility computing). The motivations for                     assigned to it, and only those servers, are connected by a single
+building such shared data centers are both economic and technical:                   non-interfering Ethernet switch—a Virtual Layer — and maintain
+to leverage the economies of scale available to bulk deployments and                 this illusion even as the size of each service varies from  server to
+to benefit from the ability to dynamically reallocate servers among                  ,. Realizing this vision concretely translates into building a
+services as workload changes or equipment fails [, ]. The cost is                 network that meets the following three objectives:
+also large – upwards of  million per month for a , server
+data center — with the servers themselves comprising the largest                     • Uniform high capacity: The maximum rate of a server-to-server
+cost component. To be profitable, these data centers must achieve                      traffic flow should be limited only by the available capacity on the
+high utilization, and key to this is the property of agility — the ca-                 network-interface cards of the sending and receiving servers, and
+pacity to assign any server to any service.                                            assigning servers to a service should be independent of network
+                                                                                       topology.
+
+                                                                                     • Performance isolation: Traffic of one service should not be af-
+Permission to make digital or hard copies of all or part of this work for              fected by the traffic of any other service, just as if each service was
+personal or classroom use is granted without fee provided that copies are              connected by a separate physical switch.
+not made or distributed for profit or commercial advantage and that copies
+bear this notice and the full citation on the first page. To copy otherwise, to      • Layer- semantics: Just as if the servers were on a LAN—where
+republish, to post on servers or to redistribute to lists, requires prior specific     any IP address can be connected to any port of an Ethernet switch
+permission and/or a fee.
+SIGCOMM’09, August 17–21, 2009, Barcelona, Spain.                                      due to flat addressing—data-center management software should
+Copyright 2009 ACM 978-1-60558-594-9/09/08 ...$10.00.                                  be able to easily assign any server to any service and configure
+                                                                                  
+                                                                                  
+                                                                                    
+                                                                                                             
+  that server with whatever IP address the service expects. Virtual                                                
+  machines should be able to migrate to any server while keeping                    
+  the same IP address, and the network configuration of each server                
+                                                                                                                 
+                                                                                                                          
+  should be identical to what it would be if connected via a LAN.
+  Finally, features like link-local broadcast, on which many legacy
+                                                                                    
+                                                                                                                             !
+                                                                                                                              "#
+  applications depend, should work.
+                                                                                                                       •$
+                                                                                                                         %&
+                                                                                                                           '
+                                                                                                                            $ 
+                                                                                                                               %
+                                                                                                                                ( )
+                                                                                                                                    
+                                                                                                                        
+                                                                                                                         %&
+                                                                                                                           '
+                                                                                                                            * *
+                                                                                                                              +%
+                                                                                                                                +  )
+                                                                                                                                    (
+                                                                                                                                    
+                                                                                                                                    -
+     In this paper we design, implement and evaluate VL, a net-                                                         
+                                                                                                                         
+                                                                                                                       • &
+                                                                                                                       •
+                                                                                                                            
+                                                                                                                              
+                                                                                                                              - 
+                                                                                                                                ,)*
+                                                                                                                         
+                                                                                                                          
+                                                                                                                       • &,
+                                                                                                                           )*
+                                                                                                                              10% 2    -
+work architecture for data centers that meets these three objectives
+                                                                                       3
+                                                                                       4 5 3   4 53    4 5 3    4 5 •.   %
+                                                                                                                         &
+                                                                                                                           ./0 *  
+                                                                                                                                    ,)*
+and thereby provides agility. In creating VL, a goal was to investi-
+gate whether we could create a network architecture that could be                    678978:678978: 678978: 678978:
+deployed today, so we limit ourselves from making any changes to                           
+                                                                                            
+                                                                                               
+                                                                                                       
+                                                                                                           
+the hardware of the switches or servers, and we require that legacy       Figure : A conventional network architecture for data centers
+applications work unmodified. However, the software and operat-           (adapted from figure by Cisco []).
+ing systems on data-center servers are already extensively modified
+(e.g., to create hypervisors for virtualization or blob file-systems to         The feasibility of our design rests on several questions that we
+store data). Therefore, VL’s design explores a new split in the re-      experimentally evaluate. First, the theory behind Valiant Load Bal-
+sponsibilities between host and network — using a layer . shim          ancing, which proves that the network will be hot-spot free, requires
+in servers’ network stack to work around limitations of the network       that (a) randomization is performed at the granularity of small pack-
+devices. No new switch software or APIs are needed.                       ets, and (b) the traffic sent into the network conforms to the hose
+     VL consists of a network built from low-cost switch ASICs           model []. For practical reasons, however, VL picks a different
+arranged into a Clos topology [] that provides extensive path di-        path for each flow rather than packet (falling short of (a)), and it
+versity between servers. Our measurements show data centers have          also relies on TCP to police the offered traffic to the hose model
+tremendous volatility in their workload, their traffic, and their fail-   (falling short of (b), as TCP needs multiple RTTs to conform traf-
+ure patterns. To cope with this volatility, we adopt Valiant Load         fic to the hose model). Nonetheless, our experiments show that for
+Balancing (VLB) [, ] to spread traffic across all available paths     data-center traffic, the VL design choices are sufficient to offer the
+without any centralized coordination or traffic engineering. Using        desired hot-spot free properties in real deployments. Second, the
+VLB, each server independently picks a path at random through the         directory system that provides the routing information needed to
+network for each of the flows it sends to other servers in the data       reach servers in the data center must be able to handle heavy work-
+center. Common concerns with VLB, such as the extra latency and           loads at very low latency. We show that designing and implementing
+the consumption of extra network capacity caused by path stretch,         such a directory system is achievable.
+are overcome by a combination of our environment (propagation                   In the remainder of this paper we will make the following con-
+delay is very small inside a data center) and our topology (which         tributions, in roughly this order.
+includes an extra layer of switches that packets bounce off of). Our
+                                                                          • We make a first of its kind study of the traffic patterns in a produc-
+experiments verify that our choice of using VLB achieves both the
+                                                                            tion data center, and find that there is tremendous volatility in the
+uniform capacity and performance isolation objectives.
+                                                                            traffic, cycling among - different patterns during a day and
+     The switches that make up the network operate as layer-
+                                                                            spending less than  s in each pattern at the th percentile.
+routers with routing tables calculated by OSPF, thereby enabling the
+                                                                          • We design, build, and deploy every component of VL in an -
+use of multiple paths (unlike Spanning Tree Protocol) while using a
+                                                                            server cluster. Using the cluster, we experimentally validate that
+well-trusted protocol. However, the IP addresses used by services
+                                                                            VL has the properties set out as objectives, such as uniform ca-
+running in the data center cannot be tied to particular switches
+                                                                            pacity and performance isolation. We also demonstrate the speed
+in the network, or the agility to reassign servers between services
+                                                                            of the network, such as its ability to shuffle . TB of data among
+would be lost. Leveraging a trick used in many systems [], VL
+                                                                             servers in  s.
+assigns servers IP addresses that act as names alone, with no topo-
+                                                                          • We apply Valiant Load Balancing in a new context, the inter-
+logical significance. When a server sends a packet, the shim-layer
+                                                                            switch fabric of a data center, and show that flow-level traffic split-
+on the server invokes a directory system to learn the actual location
+                                                                            ting achieves almost identical split ratios (within  of optimal
+of the destination and then tunnels the original packet there. The
+                                                                            fairness index) on realistic data center traffic, and it smoothes uti-
+shim-layer also helps eliminate the scalability problems created by
+                                                                            lization while eliminating persistent congestion.
+ARP in layer- networks, and the tunneling improves our ability to
+                                                                          • We justify the design trade-offs made in VL by comparing the
+implement VLB. These aspects of the design enable VL to provide
+                                                                            cost of a VL network with that of an equivalent network based
+layer- semantics, while eliminating the fragmentation and waste of
+                                                                            on existing designs.
+server pool capacity that the binding between addresses and loca-
+tions causes in the existing architecture.
+     Taken together, VL’s choices of topology, routing design, and       2. BACKGROUND
+software architecture create a huge shared pool of network capacity            In this section, we first explain the dominant design pattern for
+that each pair of servers can draw from when communicating. We            data-center architecture today []. We then discuss why this archi-
+implement VLB by causing the traffic between any pair of servers          tecture is insufficient to serve large cloud-service data centers.
+to bounce off a randomly chosen switch in the top level of the Clos            As shown in Figure , the network is a hierarchy reaching from
+topology and leverage the features of layer- routers, such as Equal-     a layer of servers in racks at the bottom to a layer of core routers at
+Cost MultiPath (ECMP), to spread the traffic along multiple sub-          the top. There are typically  to  servers per rack, each singly con-
+paths for these two path segments. Further, we use anycast addresses      nected to a Top of Rack (ToR) switch with a  Gbps link. ToRs con-
+and an implementation of Paxos [] in a way that simplifies the          nect to two aggregation switches for redundancy, and these switches
+design of the Directory System and, when failures occur, provides         aggregate further connecting to access routers. At the top of the hi-
+consistency properties that are on par with existing protocols.           erarchy, core routers carry traffic between access routers and man-
+age traffic into and out of the data center. All links use Ethernet as                  0.45
+                                                                                         0.4            Flow Size PDF
+a physical-layer protocol, with a mix of copper and fiber cabling.                      0.35           Total Bytes PDF
+All switches below each pair of access routers form a single layer-                      0.3
+
+
+
+
+                                                                                  PDF
+                                                                                        0.25
+ domain, typically connecting several thousand servers. To limit                        0.2
+                                                                                        0.15
+overheads (e.g., packet flooding and ARP broadcasts) and to iso-                         0.1
+late different services or logical server groups (e.g., email, search,                  0.05
+                                                                                           0
+web front ends, web back ends), servers are partitioned into vir-                                 1     100   10000 1e+06 1e+08 1e+10 1e+12
+tual LANs (VLANs). Unfortunately, this conventional design suffers                                              Flow Size (Bytes)
+from three fundamental limitations:                                                       1
+     Limited server-to-server capacity: As we go up the hierar-                         0.8            Flow Size CDF
+
+
+
+
+                                                                                  CDF
+                                                                                        0.6           Total Bytes CDF
+chy, we are confronted with steep technical and financial barriers                      0.4
+in sustaining high bandwidth. Thus, as traffic moves up through the                     0.2
+                                                                                          0
+layers of switches and routers, the over-subscription ratio increases                         1        100    10000 1e+06 1e+08 1e+10 1e+12
+rapidly. For example, servers typically have : over-subscription to                                           Flow Size (Bytes)
+other servers in the same rack — that is, they can communicate at
+the full rate of their interfaces (e.g.,  Gbps). We found that up-links   Figure : Mice are numerous;  of flows are smaller than
+                                                                            MB. However, more than  of bytes are in flows between
+from ToRs are typically : to : oversubscribed (i.e.,  to  Gbps
+                                                                            MB and  GB.
+of up-link for  servers), and paths through the highest layer of
+the tree can be : oversubscribed. This large over-subscription
+factor fragments the server pool by preventing idle servers from be-            Our measurement studies found two key results with implica-
+ing assigned to overloaded services, and it severely limits the entire     tions for the network design. First, the traffic patterns inside a data
+data-center’s performance.                                                 center are highly divergent (as even over  representative traffic
+     Fragmentation of resources: As the cost and performance of            matrices only loosely cover the actual traffic matrices seen),and they
+communication depends on distance in the hierarchy, the conven-            change rapidly and unpredictably. Second, the hierarchical topology
+tional design encourages service planners to cluster servers nearby        is intrinsically unreliable—even with huge effort and expense to in-
+in the hierarchy. Moreover, spreading a service outside a single           crease the reliability of the network devices close to the top of the
+layer- domain frequently requires reconfiguring IP addresses and          hierarchy, we still see failures on those devices resulting in signifi-
+VLAN trunks, since the IP addresses used by servers are topolog-           cant downtimes.
+ically determined by the access routers above them. The result is
+a high turnaround time for such reconfiguration. Today’s designs           3.1 Data-Center Traffic Analysis
+avoid this reconfiguration lag by wasting resources; the plentiful               Analysis of Netflow and SNMP data from our data centers re-
+spare capacity throughout the data center is often effectively re-         veals several macroscopic trends. First, the ratio of traffic volume
+served by individual services (and not shared), so that each service       between servers in our data centers to traffic entering/leaving our
+can scale out to nearby servers to respond rapidly to demand spikes        data centers is currently around : (excluding CDN applications).
+or to failures. Despite this, we have observed instances when the          Second, data-center computation is focused where high speed ac-
+growing resource needs of one service have forced data center oper-        cess to data on memory or disk is fast and cheap. Although data
+ations to evict other services from nearby servers, incurring signif-      is distributed across multiple data centers, intense computation and
+icant cost and disruption.                                                 communication on data does not straddle data centers due to the
+     Poor reliability and utilization: Above the ToR, the basic re-        cost of long-haul links. Third, the demand for bandwidth between
+silience model is :, i.e., the network is provisioned such that if an    servers inside a data center is growing faster than the demand for
+aggregation switch or access router fails, there must be sufficient re-    bandwidth to external hosts. Fourth, the network is a bottleneck
+maining idle capacity on a counterpart device to carry the load. This      to computation. We frequently see ToR switches whose uplinks are
+forces each device and link to be run up to at most  of its maxi-       above  utilization.
+mum utilization. Further, multiple paths either do not exist or aren’t          To uncover the exact nature of traffic inside a data center, we
+effectively utilized. Within a layer- domain, the Spanning Tree Pro-      instrumented a highly utilized , node cluster in a data center
+tocol causes only a single path to be used even when multiple paths        that supports data mining on petabytes of data. The servers are
+between switches exist. In the layer- portion, Equal Cost Multipath       distributed roughly evenly across  ToR switches, which are con-
+(ECMP) when turned on, can use multiple paths to a destination             nected hierarchically as shown in Figure . We collected socket-level
+if paths of the same cost are available. However, the conventional         event logs from all machines over two months.
+topology offers at most two paths.
+                                                                           3.2 Flow Distribution Analysis
+3. MEASUREMENTS & IMPLICATIONS                                                  Distribution of flow sizes: Figure  illustrates the nature of
+     To design VL, we first needed to understand the data cen-            flows within the monitored data center. The flow size statistics
+ter environment in which it would operate. Interviews with archi-          (marked as ‘+’s) show that the majority of flows are small (a few
+tects, developers, and operators led to the objectives described in        KB); most of these small flows are hellos and meta-data requests to
+Section , but developing the mechanisms on which to build the             the distributed file system. To examine longer flows, we compute a
+network requires a quantitative understanding of the traffic matrix        statistic termed total bytes (marked as ‘o’s) by weighting each flow
+(who sends how much data to whom and when?) and churn (how                 size by its number of bytes. Total bytes tells us, for a random byte,
+often does the state of the network change due to changes in demand        the distribution of the flow size it belongs to. Almost all the bytes
+or switch/link failures and recoveries, etc.?). We analyze these as-       in the data center are transported in flows whose lengths vary from
+pects by studying production data centers of a large cloud service         about  MB to about  GB. The mode at around  MB springs
+provider and use the results to justify our design choices as well as      from the fact that the distributed file system breaks long files into
+the workloads used to stress the VL testbed.                              -MB size chunks. Importantly, flows over a few GB are rare.
+                          0.04                                        1
+
+       Fraction of Time
+                                                      PDF                                                                     40
+
+
+
+
+                                                                                            Index of the Containing Cluster
+                                                                      0.8
+
+
+
+
+                                                                              Cumulative
+                          0.03                        CDF                                                                     35
+
+
+
+
+                                                                                                                                                                                                                       300
+                                                                      0.6                                                     30
+
+
+
+
+                                                                                                                                                                            200
+                          0.02
+                                                                      0.4
+
+
+
+
+                                                                                                                                                                Frequency
+
+
+
+
+                                                                                                                                                                                                           Frequency
+                                                                                                                              25
+
+
+
+
+                                                                                                                                                                                                                       200
+                          0.01                                        0.2                                                     20
+
+
+
+
+                                                                                                                                                                            50 100
+                             0                                        0                                                       15
+
+
+
+
+                                                                                                                                                                                                                       100
+                                 1       10        100       1000                                                             10
+                          Number of Concurrent flows in/out of each Machine                                                   5
+
+
+
+
+                                                                                                                                                                            0
+
+
+
+
+                                                                                                                                                                                                                       0
+                                                                                                                              0
+Figure : Number of concurrent connections has two modes: ()                                                                      0    200 400 600 800 1000                         0    5 10        20                     2.0   3.0     4.0
+ flows per node more than  of the time and ()  flows per                                                                       Time in 100s intervals                            Run Length                     log(Time to Repeat)
+node for at least  of the time.                                                                                                          (a)                                              (b)                                          (c)
+                                                                                           Figure : Lack of short-term predictability: The cluster to which
+     Similar to Internet flow characteristics [], we find that there are                  a traffic matrix belongs, i.e., the type of traffic mix in the TM,
+myriad small flows (mice). On the other hand, as compared with                             changes quickly and randomly.
+Internet flows, the distribution is simpler and more uniform. The
+reason is that in data centers, internal flows arise in an engineered                           Surprisingly, the number of representative traffic matrices in
+environment driven by careful design decisions (e.g., the -MB                           our data center is quite large. On a timeseries of  TMs, indicat-
+chunk size is driven by the need to amortize disk-seek times over                          ing a day’s worth of traffic in the datacenter, even when approximat-
+read times) and by strong incentives to use storage and analytic tools                     ing with 50 − 60 clusters, the fitting error remains high () and
+with well understood resilience and performance.                                           only decreases moderately beyond that point. This indicates that the
+     Number of Concurrent Flows: Figure  shows the probability                            variability in datacenter traffic is not amenable to concise summa-
+density function (as a fraction of time) for the number of concur-                         rization and hence engineering routes for just a few traffic matrices
+rent flows going in and out of a machine, computed over all ,                          is unlikely to work well for the traffic encountered in practice.
+monitored machines for a representative day’s worth of flow data.                               Instability of traffic patterns: Next we ask how predictable is
+There are two modes. More than  of the time, an average ma-                             the traffic in the next interval given the current traffic? Traffic pre-
+chine has about ten concurrent flows, but at least  of the time it                       dictability enhances the ability of an operator to engineer routing
+has greater than  concurrent flows. We almost never see more                             as traffic demand changes. To analyze the predictability of traffic in
+than  concurrent flows.                                                                 the network, we find the  best TM clusters using the technique
+     The distributions of flow size and number of concurrent flows                         above and classify the traffic matrix for each  s interval to the
+both imply that VLB will perform well on this traffic. Since even big                      best fitting cluster. Figure (a) shows that the traffic pattern changes
+flows are only  MB ( s of transmit time at  Gbps), randomiz-                          nearly constantly, with no periodicity that could help predict the fu-
+ing at flow granularity (rather than packet) will not cause perpetual                      ture. Figure (b) shows the distribution of run lengths - how many
+congestion if there is unlucky placement of a few flows. Moreover,                         intervals does the network traffic pattern spend in one cluster be-
+adaptive routing schemes may be difficult to implement in the data                         fore shifting to the next. The run length is  to the th percentile.
+center, since any reactive traffic engineering will need to run at least                   Figure (c) shows the time between intervals where the traffic maps
+once a second if it wants to react to individual flows.                                    to the same cluster. But for the mode at s caused by transitions
+                                                                                           within a run, there is no structure to when a traffic pattern will next
+3.3 Traffic Matrix Analysis                                                                appear.
+     Poor summarizability of traffic patterns: Next, we ask the                                 The lack of predictability stems from the use of randomness to
+question: Is there regularity in the traffic that might be exploited                       improve the performance of data-center applications. For exam-
+through careful measurement and traffic engineering? If traffic in the                     ple, the distributed file system spreads data chunks randomly across
+DC were to follow a few simple patterns, then the network could be                         servers for load distribution and redundancy. The volatility implies
+easily optimized to be capacity-efficient for most traffic. To answer,                     that it is unlikely that other routing strategies will outperform VLB.
+we examine how the Traffic Matrix(TM) of the , server cluster
+changes over time. For computational tractability, we compute the                          3.4 Failure Characteristics
+ToR-to-ToR TM — the entry T M (t)i,j is the number of bytes sent                                To design VL to tolerate the failures and churn found in data
+from servers in ToR i to servers in ToR j during the  s beginning                       centers, we collected failure logs for over a year from eight produc-
+at time t. We compute one TM for every  s interval, and servers                         tion data centers that comprise hundreds of thousands of servers,
+outside the cluster are treated as belonging to a single “ToR”.                            host over a hundred cloud services and serve millions of users. We
+     Given the timeseries of TMs, we find clusters of similar TMs                          analyzed hardware and software failures of switches, routers, load
+using a technique due to Zhang et al. []. In short, the technique                        balancers, firewalls, links and servers using SNMP polling/traps,
+recursively collapses the traffic matrices that are most similar to each                   syslogs, server alarms, and transaction monitoring frameworks. In
+other into a cluster, where the distance (i.e., similarity) reflects how                   all, we looked at M error events from over K alarm tickets.
+much traffic needs to be shuffled to make one TM look like the                                  What is the pattern of networking equipment failures? We
+other. We then choose a representative TM for each cluster, such                           define a failure as the event that occurs when a system or compo-
+that any routing that can deal with the representative TM performs                         nent is unable to perform its required function for more than  s.
+no worse on every TM in the cluster. Using a single representative                         As expected, most failures are small in size (e.g.,  of network
+TM per cluster yields a fitting error (quantified by the distances be-                     device failures involve <  devices and  of network device fail-
+tween each representative TMs and the actual TMs they represent),                          ures involve <  devices) while large correlated failures are rare
+which will decrease as the number of clusters increases. Finally, if                       (e.g., the largest correlated failure involved  switches). However,
+there is a knee point (i.e., a small number of clusters that reduces                       downtimes can be significant:  of failures are resolved in  min,
+the fitting error considerably), the resulting set of clusters and their                    in <  hr, . in <  day, but . last >  days.
+representative TMs at that knee corresponds to a succinct number                                What is the impact of networking equipment failure? As dis-
+of distinct traffic matrices that summarize all TMs in the set.                            cussed in Section , conventional data center networks apply : re-
+    Link-state network                        Internet                                           Separating names from locators: The data center network
+    carrying only LAs
+        (e.g., 10/8)                                                                        must support agility, which means, in particular, support for hosting
+                                                DA/2 x Intermediate Switches
+                                                                                            any service on any server, for rapid growing and shrinking of server
+                                 Int                   ...
+                                                                                            pools, and for rapid virtual machine migration. In turn, this calls
+                     DI x10G
+                                                                                            for separating names from locations. VL’s addressing scheme sep-
+                                                DA/2 x 10G
+                                                                                            arates server names, termed application-specific addresses (AAs),
+                         Aggr                           ...                                 from their locations, termed location-specific addresses (LAs). VL
+                                                              DI x Aggregate Switches       uses a scalable, reliable directory system to maintain the mappings
+                     2 x10G               DA/2 x 10G               DADI/4 x ToR Switches    between names and locators. A shim layer running in the network
+                     ...
+                                 ToR                                                        stack on every server, called the VL agent, invokes the directory
+                                  ;<
+                                =>?@>?A        20(DADI/4) x Servers
+                                                                                            system’s resolution service. We evaluate the performance of the di-
+                                                                                            rectory system in §..
+                                                       ....
+                                                                         Fungible pool of        Embracing End Systems: The rich and homogeneous pro-
+                                                                       servers owning AAs
+                                                                           (e.g., 20/8)
+                                                                                            grammability available at data-center hosts provides a mechanism
+                                                                                            to rapidly realize new functionality. For example, the VL agent en-
+Figure : An example Clos network between Aggregation and In-                               ables fine-grained path control by adjusting the randomization used
+termediate switches provides a richly-connected backbone well-                              in VLB. The agent also replaces Ethernet’s ARP functionality with
+suited for VLB. The network is built with two separate address                              queries to the VL directory system. The directory system itself is
+families — topologically significant Locator Addresses (LAs) and
+flat Application Addresses (AAs).                                                           also realized on servers, rather than switches, and thus offers flexi-
+                                                                                            bility, such as fine-grained, context-aware server access control and
+                                                                                            dynamic service re-provisioning.
+dundancy to improve reliability at higher layers of the hierarchical                             We next describe each aspect of the VL system and how they
+tree. Despite these techniques, we find that in . of failures all                        work together to implement a virtual layer- network. These aspects
+redundant components in a network device group became unavail-                              include the network topology, the addressing and routing design,
+able (e.g., the pair of switches that comprise each node in the con-                        and the directory that manages name-locator mappings.
+ventional network (Figure ) or both the uplinks from a switch). In
+one incident, the failure of a core switch (due to a faulty supervi-                        4.1 Scale-out Topologies
+sor card) affected ten million users for about four hours. We found                              As described in §., conventional hierarchical data-center
+the main causes of these downtimes are network misconfigurations,                           topologies have poor bisection bandwidth and are also suscepti-
+firmware bugs, and faulty components (e.g., ports). With no obvi-                           ble to major disruptions due to device failures at the highest levels.
+ous way to eliminate all failures from the top of the hierarchy, VL’s                      Rather than scale up individual network devices with more capac-
+approach is to broaden the topmost levels of the network so that the                        ity and features, we scale out the devices — build a broad network
+impact of failures is muted and performance degrades gracefully,                            offering huge aggregate capacity using a large number of simple, in-
+moving from : redundancy to n:m redundancy.                                               expensive devices, as shown in Figure . This is an example of a
+                                                                                            folded Clos network [] where the links between the Intermedi-
+                                                                                            ate switches and the Aggregation switches form a complete bipar-
+4. VIRTUAL LAYER TWO NETWORKING                                                             tite graph. As in the conventional topology, ToRs connect to two
+                                                                                            Aggregation switches, but the large number of paths between ev-
+     Before detailing our solution, we briefly discuss our design prin-                     ery two Aggregation switches means that if there are n Intermedi-
+ciples and preview how they will be used in the VL design.                                 ate switches, the failure of any one of them reduces the bisection
+     Randomizing to Cope with Volatility: VL copes with                                    bandwidth by only 1/n–a desirable graceful degradation of band-
+the high divergence and unpredictability of data-center traffic                             width that we evaluate in §.. Further, it is easy and less expen-
+matrices by using Valiant Load Balancing to do destination-                                 sive to build a Clos network for which there is no over-subscription
+independent (e.g., random) traffic spreading across multiple inter-                         (further discussion on cost is in §). For example, in Figure , we
+mediate nodes. We introduce our network topology suited for VLB                             use DA -port Aggregation and DI -port Intermediate switches, and
+in §., and the corresponding flow spreading mechanism in §..                            connect these switches such that the capacity between each layer is
+     VLB, in theory, ensures a non-interfering packet switched net-                         DI DA /2 times the link capacity.
+work [], the counterpart of a non-blocking circuit switched net-                                The Clos topology is exceptionally well suited for VLB in that by
+work, as long as (a) traffic spreading ratios are uniform, and (b) the                      indirectly forwarding traffic through an Intermediate switch at the
+offered traffic patterns do not violate edge constraints (i.e., line card                   top tier or “spine” of the network, the network can provide band-
+speeds). To meet the latter condition, we rely on TCP’s end-to-end                          width guarantees for any traffic matrices subject to the hose model.
+congestion control mechanism. While our mechanisms to realize                               Meanwhile, routing is extremely simple and resilient on this topol-
+VLB do not perfectly meet either of these conditions, we show in                            ogy — take a random path up to a random intermediate switch and
+§. that our scheme’s performance is close to the optimum.                                 a random path down to a destination ToR switch.
+     Building on proven networking technology: VL is based on                                   VL leverages the fact that at every generation of technol-
+IP routing and forwarding technologies that are already available                           ogy, switch-to-switch links are typically faster than server-to-switch
+in commodity switches: link-state routing, equal-cost multi-path                            links, and trends suggest that this gap will remain. Our current de-
+(ECMP) forwarding, IP anycasting, and IP multicasting. VL uses                             sign uses G server links and G switch links, and the next design
+a link-state routing protocol to maintain the switch-level topology,                        point will probably be G server links with G switch links. By
+but not to disseminate end hosts’ information. This strategy protects                       leveraging this gap, we reduce the number of cables required to im-
+switches from needing to learn voluminous, frequently-changing                              plement the Clos (as compared with a fat-tree []), and we simplify
+host information. Furthermore, the routing design uses ECMP for-                            the task of spreading load over the links (§.).
+warding along with anycast addresses to enable VLB with minimal
+control plane messaging or churn.
+                                  Link-state network with LAs (10/8)                                 tory service can enforce access-control policies. Further, since the
+                               Int                   Int                   Int                       directory system knows which server is making the request when
+                          (10.1.1.1)              (10.1.1.1)            (10.1.1.1)
+                                         ...                   ...
+                                                                                                     handling a lookup, it can enforce fine-grained isolation policies. For
+                           H(ft)       10.1.1.1                     H(ft)        10.0.0.6
+                           H(ft)       10.0.0.6                   20.0.0.55     20.0.0.56
+                                                                                                     example, it could enforce the policy that only servers belonging to
+                         20.0.0.55    20.0.0.56                           Payload
+                                 Payload                                                             the same service can communicate with each other. An advantage of
+                           (10.0.0.4)                                  (10.0.0.6)                    VL is that, when inter-service communication is allowed, packets
+                               ToR                                        ToR                        flow directly from a source to a destination, without being detoured
+                           (20.0.0.1)                                  (20.0.0.1)
+        H(ft)       10.1.1.1                                                                         to an IP gateway as is required to connect two VLANs in the con-
+        H(ft)       10.0.0.6
+      20.0.0.55    20.0.0.56                                    20.0.0.55   20.0.0.66                ventional architecture.
+              Payload                                                  Payload
+                                                                                                          These addressing and forwarding mechanisms were chosen for
+                                S (20.0.0.55)                                        D (20.0.0.56)   two reasons. First, they make it possible to use low-cost switches,
+          IP subnet with AAs (20/8)                               IP subnet with AAs (20/8)          which often have small routing tables (typically just 16K entries)
+Figure : VLB in an example VL network. Sender S sends pack-                                        that can hold only LA routes, without concern for the huge number
+ets to destination D via a randomly-chosen intermediate switch                                       of AAs. Second, they reduce overhead in the network control plane
+using IP-in-IP encapsulation. AAs are from 20/8, and LAs are                                         by preventing it from seeing the churn in host state, tasking it to the
+from 10/8. H(ft) denotes a hash of the five tuple.                                                   more scalable directory system instead.
+
+4.2 VL2 Addressing and Routing                                                                       4.2.2 Random traffic spreading over multiple paths
+     This section explains how packets flow through a VL network,                                         To offer hot-spot-free performance for arbitrary traffic matri-
+and how the topology, routing design, VL agent, and directory sys-                                  ces, VL uses two related mechanisms: VLB and ECMP. The goals
+tem combine to virtualize the underlying network fabric — creating                                   of both are similar — VLB distributes traffic across a set of inter-
+the illusion that hosts are connected to a big, non-interfering data-                                mediate nodes and ECMP distributes across equal-cost paths — but
+center-wide layer- switch.                                                                          each is needed to overcome limitations in the other. VL uses flows,
+                                                                                                     rather than packets, as the basic unit of traffic spreading and thus
+4.2.1 Address resolution and packet forwarding                                                       avoids out-of-order delivery.
+     VL uses two different IP-address families, as illustrated in Fig-                                    Figure  illustrates how the VL agent uses encapsulation to im-
+ure . The network infrastructure operates using location-specific                                   plement VLB by sending traffic through a randomly-chosen Inter-
+IP addresses (LAs); all switches and interfaces are assigned LAs, and                                mediate switch. The packet is first delivered to one of the Intermedi-
+switches run an IP-based (layer-) link-state routing protocol that                                  ate switches, decapsulated by the switch, delivered to the ToR’s LA,
+disseminates only these LAs. This allows switches to obtain the com-                                 decapsulated again, and finally sent to the destination.
+plete switch-level topology, as well as forward packets encapsulated                                       While encapsulating packets to a specific, but randomly chosen,
+with LAs along shortest paths. On the other hand, applications use                                   Intermediate switch correctly realizes VLB, it would require updat-
+application-specific IP addresses (AAs), which remain unaltered no                                   ing a potentially huge number of VL agents whenever an Inter-
+matter how servers’ locations change due to virtual-machine migra-                                   mediate switch’s availability changes due to switch/link failures. In-
+tion or re-provisioning. Each AA (server) is associated with an LA,                                  stead, we assign the same LA address to all Intermediate switches,
+the identifier of the ToR switch to which the server is connected.                                   and the directory system returns this anycast address to agents upon
+The VL directory system stores the mapping of AAs to LAs, and                                       lookup. Since all Intermediate switches are exactly three hops away
+this mapping is created when application servers are provisioned to                                  from a source host, ECMP takes care of delivering packets encapsu-
+a service and assigned AA addresses.                                                                 lated with the anycast address to any one of the active Intermediate
+     The crux of offering layer- semantics is having servers believe                                switches. Upon switch or link failures, ECMP will react, eliminating
+they share a single large IP subnet (i.e., the entire AA space) with                                 the need to notify agents and ensuring scalability.
+other servers in the same service, while eliminating the ARP and                                           In practice, however, the use of ECMP leads to two problems.
+DHCP scaling bottlenecks that plague large Ethernets.                                                First, switches today only support up to -way ECMP, with -
+     Packet forwarding: To route traffic between servers, which use                                  way ECMP being released by some vendors this year. If there are
+AA addresses, on an underlying network that knows routes for LA                                      more paths available than ECMP can use, then VL defines several
+addresses, the VL agent at each server traps packets from the host                                  anycast addresses, each associated with only as many Intermediate
+and encapsulates the packet with the LA address of the ToR of the                                    switches as ECMP can accommodate. When an Intermediate switch
+destination as shown in Figure . Once the packet arrives at the                                     fails, VL reassigns the anycast addresses from that switch to other
+LA (the destination ToR), the switch decapsulates the packet and                                     Intermediate switches so that all anycast addresses remain live, and
+delivers it to the destination AA carried in the inner header.                                       servers can remain unaware of the network churn. Second, some
+     Address resolution: Servers in each service are configured to                                   inexpensive switches cannot correctly retrieve the five-tuple values
+believe that they all belong to the same IP subnet. Hence, when an                                   (e.g., the TCP ports) when a packet is encapsulated with multiple IP
+application sends a packet to an AA for the first time,the networking                                headers. Thus, the agent at the source computes a hash of the five-
+stack on the host generates a broadcast ARP request for the destina-                                 tuple values and writes that value into the source IP address field,
+tion AA. The VL agent running on the host intercepts this ARP re-                                   which all switches do use in making ECMP forwarding decisions.
+quest and converts it to a unicast query to the VL directory system.                                      The greatest concern with both ECMP and VLB is that if “ele-
+The directory system answers the query with the LA of the ToR to                                     phant flows” are present, then the random placement of flows could
+which packets should be tunneled. The VL agent caches this map-                                     lead to persistent congestion on some links while others are under-
+ping from AA to LA addresses, similar to a host’s ARP cache, such                                    utilized. Our evaluation did not find this to be a problem on data-
+that subsequent communication need not entail a directory lookup.                                    center workloads (§.). Should it occur, initial results show the VL
+     Access control via the directory service: A server cannot send                                  agent can detect and deal with such situations with simple mecha-
+packets to an AA if the directory service refuses to provide it with an                              nisms, such as re-hashing to change the path of large flows when
+LA through which it can route its packets. This means that the direc-                                TCP detects a severe congestion event (e.g., a full window loss).
+                       BCD
+                     {Z[ ^unyp\ T       WTX                                 Hence, we choose  ms as the maximum acceptable response time.
+                       \]              O NUO NV                             For updates, however, the key requirement is reliability, and re-
+                   BC
+                    D B         CD                                          sponse time is less critical. Further, for updates that are scheduled
+
+                                p qZm ncrst
+                                                                            ahead of time, as is typical of planned outages and upgrades, high
+                             YZo\                yp\z
+                                          Z uvv\w
+                                                ux
+                                                     MNO
+                                                                            throughput can be achieved by batching updates.
+
+      KKK E C E     C KKK E         C KKK L             QR
+                                                        P NS                     Consistency requirements: Conventional L networks provide
+                                                    T ONU
+                                                        ONV                 eventual consistency for the IP to MAC address mapping, as hosts
+       YZ[^_ `a c YZ[
+         \]            ^
+                 ] \]_ `|            lm
+                                 yp\ Z
+                                         nc                                 will use a stale MAC address to send packets until the ARP cache
+              Zb
+               bd
+                             Z] }                                           times out and a new ARP request is sent. VL aims for a similar
+              FG
+               H J
+                 I                 F
+                                   GH
+                                    I  J                                    goal, eventual consistency of AA-to-LA mappings coupled with a
+             efg
+               ghi
+                 jk               e~
+                                   j
+                                    k                                    reliable update mechanism.
+          Figure : VL Directory System Architecture
+                                                                            4.3.2 Directory System Design
+4.2.3 Backwards Compatibility                                                    The differing performance requirements and workload patterns
+                                                                            of lookups and updates led us to a two-tiered directory system ar-
+      This section describes how a VL network handles external traf-       chitecture. Our design consists of () a modest number (-
+fic, as well as general layer- broadcast traffic.
+                                                                            servers for K servers) of read-optimized, replicated directory
+      Interaction with hosts in the Internet: 20 of the traffic han-       servers that cache AA-to-LA mappings and handle queries from VL
+dled in our cloud-computing data centers is to or from the Internet,        agents, and () a small number (- servers) of write-optimized,
+so the network must be able to handle these large volumes. Since            asynchronous replicated state machine (RSM) servers that offer a
+VL employs a layer- routing fabric to implement a virtual layer-          strongly consistent, reliable store of AA-to-LA mappings. The di-
+ network, the external traffic can directly flow across the high-
+                                                                            rectory servers ensure low latency, high throughput, and high avail-
+speed silicon of the switches that make up VL, without being forced        ability for a high lookup rate. Meanwhile, the RSM servers ensure
+through gateway servers to have their headers rewritten, as required        strong consistency and durability, using the Paxos [] consensus
+by some designs (e.g., Monsoon []).                                       algorithm, for a modest rate of updates.
+      Servers that need to be directly reachable from the Internet (e.g.,        Each directory server caches all the AA-to-LA mappings stored
+front-end web servers) are assigned two addresses: an LA in addi-           at the RSM servers and independently replies to lookups from agents
+tion to the AA used for intra-data-center communication with back-
+                                                                            using the cached state. Since strong consistency is not required, a
+end servers. This LA is drawn from a pool that is announced via             directory server lazily synchronizes its local mappings with the RSM
+BGP and is externally reachable. Traffic from the Internet can then         every  seconds. To achieve high availability and low latency, an
+directly reach the server, and traffic from the server to external desti-   agent sends a lookup to k (two in our prototype) randomly-chosen
+nations will exit toward the Internet from the Intermediate switches,       directory servers. If multiple replies are received, the agent simply
+while being spread across the egress links by ECMP.                         chooses the fastest reply and stores it in its cache.
+      Handling Broadcast: VL provides layer- semantics to appli-
+                                                                                 The network provisioning system sends directory updates to a
+cations for backwards compatibility, and that includes supporting           randomly-chosen directory server, which then forwards the update
+broadcast and multicast. VL completely eliminates the most com-            to a RSM server. The RSM reliably replicates the update to every
+mon sources of broadcast: ARP and DHCP. ARP is replaced by the              RSM server and then replies with an acknowledgment to the direc-
+directory system, and DHCP messages are intercepted at the ToR              tory server, which in turn forwards the acknowledgment back to the
+using conventional DHCP relay agents and unicast forwarded to               originating client. As an optimization to enhance consistency, the
+DHCP servers. To handle other general layer- broadcast traffic,
+                                                                            directory server can optionally disseminate the acknowledged up-
+every service is assigned an IP multicast address, and all broadcast        dates to a few other directory servers. If the originating client does
+traffic in that service is handled via IP multicast using the service-      not receive an acknowledgment within a timeout (e.g., s), the client
+specific multicast address. The VL agent rate-limits broadcast traf-       sends the same update to another directory server, trading response
+fic to prevent storms.                                                      time for reliability and availability.
+4.3 Maintaining Host Information using                                           Updating caches reactively: Since AA-to-LA mappings are
+    the VL2 Directory System                                                cached at directory servers and in VL agents’ caches, an update
+                                                                            can lead to inconsistency. To resolve inconsistency without wasting
+     The VL directory provides three key functions: () lookups and        server and network resources, our design employs a reactive cache-
+() updates for AA-to-LA mappings; and () a reactive cache update          update mechanism. The cache-update protocol leverages this obser-
+mechanism so that latency-sensitive updates (e.g., updating the AA          vation: a stale host mapping needs to be corrected only when that
+to LA mapping for a virtual machine undergoing live migration)              mapping is used to deliver traffic. Specifically, when a stale map-
+happen quickly. Our design goals are to provide scalability, relia-         ping is used, some packets arrive at a stale LA—a ToR which does
+bility and high performance.                                                not host the destination server anymore. The ToR may forward a
+4.3.1 Characterizing requirements                                           sample of such non-deliverable packets to a directory server, trig-
+                                                                            gering the directory server to gratuitously correct the stale mapping
+     We expect the lookup workload for the directory system to be           in the source’s cache via unicast.
+frequent and bursty. As discussed in Section ., servers can com-
+municate with up to hundreds of other servers in a short time period
+with each flow generating a lookup for an AA-to-LA mapping. For             5. EVALUATION
+updates, the workload is driven by failures and server startup events.           In this section we evaluate VL using a prototype running on
+As discussed in Section ., most failures are small in size and large      an  server testbed and  commodity switches (Figure ). Our
+correlated failures are rare.                                               goals are first to show that VL can be built from components that
+     Performance requirements: The bursty nature of workload im-            are available today, and second, that our implementation meets the
+plies that lookups require high throughput and low response time.           objectives described in Section .
+                                                                             Aggregate goodput (Gbps)
+                                                                                                        60                                                  6000
+                                                                                                        50                                                  5000
+
+
+
+
+                                                                                                                                                                   Active flows
+                                                                                                        40                                                  4000
+                                                                                                        30              Aggregate goodput                   3000
+                                                                                                        20              Active flows                        2000
+                                                                                                        10                                                  1000
+                                                                                                        0                                                    0
+                                                                                                         0   50   100   150     200      250   300   350   400
+                                                                                                                              Time (s)
+
+
+                                                                          Figure : Aggregate goodput during a .TB shuffle among 
+                                                                          servers.
+
+                                                                          ginning at time  (some flows start late due to a bug in our traffic
+                                                                          generator). VL completes the shuffle in  s. During the run,
+                                                                          the sustained utilization of the core links in the Clos network is
+ Figure : VL testbed comprising  servers and  switches.             about . For the majority of the run, VL achieves an aggregate
+                                                                          goodput of . Gbps. The goodput is evenly divided among the
+                                                                          flows for most of the run, with a fairness index between the flows
+      The testbed is built using the Clos network topology of Fig-        of . [], where . indicates perfect fairness (mean goodput
+ure , consisting of  Intermediate switches,  Aggregation switches      per flow . Mbps, standard deviation . Mbps). This goodput
+and  ToRs. The Aggregation and Intermediate switches have              is more than x what the network in our current data centers can
+Gbps Ethernet ports, of which  ports are used on each Aggre-           achieve with the same investment (see §).
+gation switch and  ports on each Intermediate switch. The ToRs                 How close is VL to the maximum achievable throughput in this
+switches have  Gbps ports and  Gbps ports. Each ToR is              environment? To answer this question, we compute the goodput ef-
+connected to two Aggregation switches via Gbps links, and to            ficiency for this data transfer. The goodput efficiency of the network
+ servers via Gbps links. Internally, the switches use commodity        for any interval of time is defined as the ratio of the sent goodput
+ASICs — the Broadcom  and  — although any switch                summed over all interfaces divided by the sum of the interface ca-
+that supports line rate L forwarding, OSPF, ECMP, and IPinIP de-         pacities. An efficiency of 1 would mean that all the capacity on all
+capsulation will work. To enable detailed analysis of the TCP behav-      the interfaces is entirely used carrying useful bytes from the time the
+ior seen during experiments, the servers’ kernels are instrumented        first flow starts to when the last flow ends.
+to log TCP extended statistics [] (e.g., congestion window (cwnd)             To calculate the goodput efficiency, two sources of inefficiency
+and smoothed RTT) after each socket buffer is sent (typically KB       must be accounted for. First, to achieve a performance efficiency
+in our experiments). This logging only marginally affects goodput,        of 1, the server network interface cards must be completely full-
+i.e., useful information delivered per second to the application layer.   duplex: able to both send and receive  Gbps simultaneously. Mea-
+      We first investigate VL’s ability to provide high and uniform      surements show our interfaces are able to support a sustained rate
+network bandwidth between servers. Then, we analyze performance           of . Gbps (summing the sent and received capacity), introducing
+isolation and fairness between traffic flows, measure convergence         an inefficiency of 1 − 1.8   = 10%. The source of this inefficiency is
+                                                                                                    2
+after link failures, and finally, quantify the performance of address     largely the device driver implementation. Second, for every two full-
+resolution. Overall, our evaluation shows that VL provides an ef-        size data packets there is a TCP ACK, and these three frames have
+fective substrate for a scalable data center network; VL achieves ()     B of unavoidable overhead from Ethernet, IP and TCP headers
+ optimal network capacity, () a TCP fairness index of ., ()      for every  B sent over the network. This results in an inefficiency
+graceful degradation under failures with fast reconvergence, and ()      of . Therefore, our current testbed has an intrinsic inefficiency of
+K lookups/sec under ms for fast address resolution.                    resulting in a maximum achievable goodput for our testbed of
+                                                                          (75∗.83) = 62.3 Gbps. We derive this number by noting that every
+5.1 VL2 Provides Uniform High Capacity                                    unit of traffic has to sink at a server, of which there are  instances
+     A central objective of VL is uniform high capacity between any      and each has a Gbps link. Taking this into consideration, the VL
+two servers in the data center. How closely does the performance          network sustains an efficiency of 58.8/62.3 = 94% with the dif-
+and efficiency of a VL network match that of a Layer  switch with       ference from perfect due to the encapsulation headers (.), TCP
+: over-subscription?                                                    congestion control dynamics, and TCP retransmissions.
+     To answer this question, we consider an all-to-all data shuffle            To put this number in perspective, we note that a conven-
+stress test: all servers simultaneously initiate TCP transfers to all     tional hierarchical design with  servers per rack and : over-
+other servers. This data shuffle pattern arises in large scale sorts,     subscription at the first level switch would take x longer to shuf-
+merges and join operations in the data center. We chose this test         fle the same amount of data as traffic from each server not in the
+because, in our interactions with application developers, we learned      rack () to each server within the rack () needs to flow through
+that many use such operations with caution, because the operations        the Gbps downlink from first level switch to the ToR switch.
+are highly expensive in today’s data center network. However, data              The  efficiency combined with the fairness index of .
+shuffles are required, and, if data shuffles can be efficiently sup-      demonstrates that VL promises to achieve uniform high band-
+ported, it could have large impact on the overall algorithmic and         width across all servers in the data center.
+data storage strategy.
+     We create an all-to-all data shuffle traffic matrix involving      5.2 VL2 Provides VLB Fairness
+servers. Each of  servers must deliver MB of data to each of              Due to its use of an anycast address on the intermediate
+the  other servers - a shuffle of . TB from memory to memory.         switches, VL relies on ECMP to split traffic in equal ratios among
+     Figure  shows how the sum of the goodput over all flows varies      the intermediate switches. Because ECMP does flow-level splitting,
+with time during a typical run of the . TB data shuffle. All data is    coexisting elephant and mice flows might be split unevenly at small
+carried over TCP connections, all of which attempt to connect be-         time scales. To evaluate the effectiveness of VL’s implementation
+                                                                               Aggregate goodput (Gbps)
+              1.02                                                                                        15
+                1
+
+              0.98
+                                                                                                          10
+   Fairness
+
+
+
+
+              0.96                                                                                                                                  Service 1
+                                                             Agg1
+              0.94                                                                                                                                  Service 2
+                                                             Agg2                                          5
+              0.92                                           Agg3
+
+               0.9
+                     0   100   200     300      400    500          600                                    0
+                                     Time (s)                                                                  60        80        100        120      140       160     180     200        220
+                                                                                                                                                    Time (s)
+
+Figure : Fairness measures how evenly flows are split to inter-          Figure : Aggregate goodput of two services with servers inter-
+mediate switches from aggregation switches.                                mingled on the ToRs. Service one’s goodput is unaffected as ser-
+                                                                           vice two ramps traffic up and down.
+of Valiant Load Balancing in splitting traffic evenly across the net-
+
+
+
+
+                                                                              Aggregate goodput (Gbps)
+                                                                                                          20                                                                           2000
+work, we created an experiment on our -node testbed with traffic
+
+
+
+
+                                                                                                                                                                                              # mice started
+                                                                                                          15                                                                           1500
+characteristics extracted from the DC workload of Section . Each
+server initially picks a value from the distribution of number of con-                                    10                                                                           1000
+current flows and maintains this number of flows throughout the                                           5
+                                                                                                                                                                  Aggregate goodput
+                                                                                                                                                                                       500
+experiment. At the start, or after a flow completes, it picks a new                                                                                               # mice started
+
+flow size from the associated distribution and starts the flow(s). Be-                                    0                                                                             0
+                                                                                                          50        60        70         80       90       100     110     120        130
+                                                                                                                                               Time (s)
+cause all flows pass through the Aggregation switches, it is sufficient
+to check at each Aggregation switch for the split ratio among the          Figure : Aggregate goodput of service one as service two cre-
+links to the Intermediate switches. We do so by collecting SNMP            ates bursts containing successively more short TCP connections.
+counters at  second intervals for all links from Aggregation to In-
+termediate switches.
+     Before proceeding further, we note that, unlike the efficiency             A key question we need to validate for performance isolation is
+experiment above, the traffic mix here is indicative of actual data        whether TCP reacts sufficiently quickly to control the offered rate
+center workload. We mimic the flow size distribution and the num-          of flows within services. TCP works with packets and adjusts their
+ber of concurrent flows observed by measurements in §.                    sending rate at the time-scale of RTTs. Conformance to the hose
+     In Figure , for each Aggregation switch, we plot Jain’s fair-       model, however, requires instantaneous feedback to avoid over-
+ness index [] for the traffic to Intermediate switches as a time se-     subscription of traffic ingress/egress bounds. Our next set of exper-
+ries. The average utilization of links was between  and . As         iments shows that TCP is "fast enough" to enforce the hose model
+shown in the figure, the VLB split ratio fairness index averages more      for traffic in each service so as to provide the desired performance
+than . for all Aggregation switches over the duration of this ex-       isolation across services.
+periment. VL achieves such high fairness because there are enough              In this experiment, we add two services to the network. The first
+flows at the Aggregation switches that randomization benefits from         service has  servers allocated to it and each server starts a single
+statistical multiplexing. This evaluation validates that our imple-        TCP transfer to one other server at time  and these flows last for
+mentation of VLB is an effective mechanism for preventing hot spots        the duration of the experiment. The second service starts with one
+in a data center network.                                                  server at  seconds and a new server is assigned to it every  sec-
+     Our randomization-based traffic splitting in Valiant Load Bal-        onds for a total of  servers. Every server in service two starts an
+ancing takes advantage of the 10x gap in speed between server line         GB transfer over TCP as soon as it starts up. Both the services’
+cards and core network links. If the core network were built out of        servers are intermingled among the  ToRs to demonstrate agile as-
+links with the same speed as the server line cards, then only one full-    signment of servers.
+rate flow will fit on each link, and the spreading of flows has to be           Figure  shows the aggregate goodput of both services as a
+perfect in order to prevent two long-lived flows from traversing the       function of time. As seen in the figure, there is no perceptible change
+same link and causing congestion. However, splitting at a sub-flow         to the aggregate goodput of service one as the flows in service two
+granularity (for example, flowlet switching []) might alleviate this     start or complete, demonstrating performance isolation when the
+problem.                                                                   traffic consists of large long-lived flows. Through extended TCP
+                                                                           statistics, we inspected the congestion window size (cwnd) of ser-
+                                                                           vice one’s TCP flows, and found that the flows fluctuate around their
+5.3 VL2 Provides Performance Isolation                                     fair share briefly due to service two’s activity but stabilize quickly.
+     One of the primary objectives of VL is agility, which we define           We would expect that a service sending unlimited rates of UDP
+as the ability to assign any server, anywhere in the data center, to any   traffic might violate the hose model and hence performance isola-
+service (§). Achieving agility critically depends on providing suf-       tion. We do not observe such UDP traffic in our data centers, al-
+ficient performance isolation between services so that if one service      though techniques such as STCP to make UDP “TCP friendly” are
+comes under attack or a bug causes it to spray packets, it does not        well known if needed []. However, large numbers of short TCP
+adversely impact the performance of other services.                        connections (mice), which are common in DCs (Section ), have the
+     Performance isolation in VL rests on the mathematics of VLB          potential to cause problems similar to UDP as each flow can trans-
+— that any traffic matrix that obeys the hose model is routed by split-    mit small bursts of packets during slow start.
+ting to intermediate nodes in equal ratios (through randomization)              To evaluate this aspect, we conduct a second experiment with
+to prevent any persistent hot spots. Rather than have VL perform          service one sending long-lived TCP flows, as in experiment one.
+admission control or rate shaping to ensure the traffic offered to the     Servers in service two create bursts of short TCP connections ( to
+network conforms to the hose model, we instead rely on TCP to en-           KB), each burst containing progressively more connections. Fig-
+sure that each flow offered to the network is rate-limited to its fair     ure  shows the aggregate goodput of service one’s flows along with
+share of its bottleneck.                                                   the total number of TCP connections created by service two. Again,
+              failing links             restoring links                  the VL agent instances generate lookups and updates following a
+                                                                         bursty random process, emulating storms of lookups and updates.
+                                                                         Each directory server refreshes all mappings (K) from the RSM
+                                                                         once every  seconds.
+                                                                              Our evaluation supports four main conclusions. First, the di-
+                                                                         rectory system provides high throughput and fast response time for
+                                                                         lookups; three directory servers can handle K lookups/sec with
+                                                                         latency under ms (th percentile latency). Second, the direc-
+                                                                         tory system can handle updates at rates significantly higher than ex-
+Figure : Aggregate goodput as all links to switches Interme-           pected churn rate in typical environments: three directory servers
+diate and Intermediate are unplugged in succession and then            can handle K updates/sec within ms (th percentile latency).
+reconnected in succession. Approximate times of link manipu-             Third, our system is incrementally scalable; each directory server
+lation marked with vertical lines. Network re-converges in < 1s          increases the processing rate by about K for lookups and K for
+after each failure and demonstrates graceful degradation.                updates. Finally, the directory system is robust to component (di-
+                                                                         rectory or RSM servers) failures and offers high availability under
+service one’s goodput is unaffected by service two’s activity. We in-    network churns.
+spected the cwnd of service one’s TCP flows and found only brief         Throughput: In the first micro-benchmark, we vary the lookup and
+fluctuations due to service two’s activity.                              update rate and observe the response latencies (st , th and th
+     The two experiments above demonstrate TCP’s natural enforce-        percentile). We observe that a directory system with three direc-
+ment of the hose model combined with VLB and a network with no           tory servers handles K lookups/sec within ms, which we set as
+oversubscription is sufficient to provide performance isolation be-      the maximum acceptable latency for an “ARP request”. Up to K
+tween services.                                                          lookups/sec, the system offers a median response time of < ms.
+                                                                         Updates, however, are more expensive, as they require executing a
+5.4 VL2 Convergence After Link Failures                                  consensus protocol [] to ensure that all RSM replicas are mutu-
+                                                                         ally consistent. Since high throughput is more important than la-
+     In this section, we evaluate VL’s response to a link or a switch
+                                                                         tency for updates, we batch updates over a short time interval (i.e.,
+failure, which could be caused by a physical failure or due to the
+                                                                         ms). We find that three directory servers backed by three RSM
+routing protocol converting a link flap to a link failure. We begin an
+                                                                         servers can handle K updates/sec within ms and about K
+all-to-all data shuffle and then disconnect links between Interme-
+                                                                         updates/sec within s.
+diate and Aggregation switches until only one Intermediate switch
+                                                                         Scalability: To understand the incremental scalability of the di-
+remains connected and the removal of one additional link would
+                                                                         rectory system, we measured the maximum lookup rates (ensur-
+partition the network. According to our study of failures, this type
+                                                                         ing sub-ms latency for  requests) with , , and  directory
+of mass link failure has never occurred in our data centers, but we
+                                                                         servers. The result confirmed that the maximum lookup rates in-
+use it as an illustrative stress test.
+                                                                         creases linearly with the number of directory servers (with each
+     Figure  shows a time series of the aggregate goodput achieved
+                                                                         server offering a capacity of 17K lookups/sec). Based on this result,
+by the flows in the data shuffle, with the times at which links were
+                                                                         we estimate the worst case number of directory servers needed for
+disconnected and then reconnected marked by vertical lines. The
+                                                                         a K server data center. From the concurrent flow measurements
+figure shows that OSPF re-converges quickly (sub-second) after
+                                                                         (Figure ), we select as a baseline the median of  correspondents
+each failure. Both Valiant Load Balancing and ECMP work as ex-
+                                                                         per server. In the worst case, all K servers may perform  simul-
+pected, and the maximum capacity of the network gracefully de-
+                                                                         taneous lookups at the same time resulting in a million simultane-
+grades. Restoration, however, is delayed by the conservative defaults
+                                                                         ous lookups per second. As noted above, each directory server can
+for OSPF timers that are slow to act on link restoration. Hence, VL
+                                                                         handle about K lookups/sec under ms at the th percentile.
+fully uses a link roughly s after it is restored. We note, however,
+                                                                         Therefore, handling this worst case requires a modest-sized direc-
+that restoration does not interfere with traffic and, the aggregate
+                                                                         tory system of about  servers (0.06 of the entire servers).
+goodput eventually returns to its previous level.
+                                                                         Resilience and availability: We examine the effect of directory
+     This experiment also demonstrates the behavior of VL when
+                                                                         server failures on latency. We vary the number of directory servers
+the network is structurally oversubscribed, i.e., the Clos network has
+                                                                         while keeping the workload constant at a rate of K lookups/sec
+less capacity than the capacity of the links from the ToRs. For the
+                                                                         and K updates/sec (a higher load than expected for three directory
+over-subscription ratios between : and : created during this ex-
+                                                                         servers). In Figure (a), the lines for one directory server show that
+periment, VL continues to carry the all-to-all traffic at roughly 
+                                                                         it can handle  of the lookup load (K) within ms. The spike
+of maximum efficiency, indicating that the traffic spreading in VL
+                                                                         at two seconds is due to the timeout value of s in our prototype. The
+fully utilizes the available capacity.
+                                                                         entire load is handled by two directory servers, demonstrating the
+                                                                         system’s fault tolerance. Additionally, the lossy network curve shows
+5.5 Directory-system performance                                         the latency of three directory servers under severe () packet
+     Finally, we evaluate the performance of the VL directory sys-      losses between directory servers and clients (either requests or re-
+tem through macro- and micro-benchmark experiments. We run               sponses), showing the system ensures availability under network
+our prototype on up to  machines with - RSM nodes, - di-           churns. For updates, however, the performance impact of the num-
+rectory server nodes, and the rest emulating multiple instances of       ber of directory servers is higher than updates because each update
+VL agents that generate lookups and updates. In all experiments,        is sent to a single directory server to ensure correctness. Figure (b)
+the system is configured such that an agent sends a lookup request       shows that failures of individual directory servers do not collapse
+to two directory servers chosen at random and accepts the first re-      the entire system’s processing capacity to handle updates. The step
+sponse. An update request is sent to a directory server chosen at ran-   pattern on the curves is due to a batching of updates (occurring ev-
+dom. The response timeout for lookups and updates is set to s to        ery ms). We also find that the primary RSM server’s failure leads
+measure the worst-case latency. To stress test the directory system,
+   
+    ®¯°¬ª«                  ¼
+                              ·¶                       ï
+                                                       êé
+ 
+ 
+       ±
+        ±
+        ²³ µ́               Ê ¶»                     ý
+  
+  ¬          «
+               ª            É
+                            Á
+                            ¿ ·       ßÞ ß
+                                       Ý   Þ
+                                           Ýàáâ
+                                              ãã
+                                               äå
+                                                æç   ü
+                                                     ô é
+                                                       êî
+ 
+     « ­
+        ª                   È
+                            Ç ¶º                     ò
+                                                     û é
+ 
+             ©
+               ª«           Æ
+                            Å
+                              ·
+                                          ÜÞ
+                                           Ý
+                                                     ú
+                                                     ù
+                                                     ø êí
+ 
+  
+                          Ã
+                            Ä ¶
+                              ·¹                     ö
+                                                     ÷ é
+                                                       êì
+ 
+ 
+                           Ã
+                            Â
+                            Á                        ö
+                                                     õ
+ 
+ 
+                          À
+                            ¿ ¶
+                              ·¸                     ô
+                                                     òêë
+                                                     ó é
+                            ¾             è
+                                          ÝÞ         ñ
+                                                                                                                           
+                           ½ ¶¶                     ð
+   
+    
+                              ·¼¶ ¼
+                                  ¶¶ ¼  ¶
+                                        ¶¶ ¼     ¶
+                                                 ¶¶¶
+                                                       é
+                                                       êé
+       
+           
+               
+               
+                 £ 
+                    
+                    
+                    ¦
+                      
+                        
+                         
+                              · Í
+                                  Ë· Ñ  Õ· Ø       ·    ïêé þï
+                                                             é
+                                                            ÿê
+                                                              é                                                                         ï
+                                                                                                                                        é
+                                                                                                                                        éêé           ï
+                                                                                                                                                      éé
+                                                                                                                                                       é
+                                                                                                                                                      ÿê
+                                                                                                                                                        é
+             
+              
+                ¡
+                 ¢¤¥
+                   ¡§¨          ÌÏ
+                                   ÎÐÏ
+                                     ÎÐ
+                                      ÒÓ
+                                       ÔÖ×
+                                         ÐÓÙÑ ÚÛ
+
+
+                                                                                                  3467589:;<=
+                Figure : The directory system provides high throughput and fast response time for lookups and updates
+
+
+
+
+                                                                                      5=>:?@AB;<;CD>
+to only about s delay for updates until a new primary is elected,
+while a primary’s recovery or non-primary’s failures/recoveries do
+
+
+                                                                                     
+not affect the update latency at all.
+     Fast reconvergence and robustness: Finally, we evaluate the
+
+
+                                                                                             
+convergence latency of updates, i.e., the time between when an up-
+date occurs until a lookup response reflects that update. As de-
+
+
+                                                                                                   !"#$%&"' ()&"*#+,-*./)'"(012  
+scribed in Section ., we minimize convergence latency by hav-
+ing each directory server pro-actively send its committed updates
+to other directory servers. Figure (c) shows that the convergence
+latency is within ms for  of the updates and  of updates
+have convergence latency within  ms.
+                                                                             Figure : CDF of normalized link utilizations for VLB, adaptive,
+                                                                             and best oblivious routing schemes, showing that VLB (and best
+6. DISCUSSION                                                                oblivious routing) comes close to matching the link utilization
+     In this section, we address several remaining concerns about            performance of adaptive routing.
+the VL architecture, including whether other traffic engineering
+mechanisms might be better suited to the data center than Valiant            with no over-subscription between all the servers of even the largest
+Load Balancing, and the cost of a VL network.                               data centers. For example, switches with  ports (D = 144) are
+     Optimality of VLB: As noted in §.., VLB uses randomiza-              available today for K, enabling a network that connects K
+tion to cope with volatility, potentially sacrificing some performance       servers using the topology in Figure  and up to K servers us-
+for a best-case traffic pattern by turning all traffic patterns (including   ing a slight variation. Using switches with D = 24 ports (which
+both best-case and worst-case) into the average case. This perfor-           are available today for K each), we can connect about K servers.
+mance loss will manifest itself as the utilization of some links being       Comparing the cost of a VL network for K servers with a typ-
+higher than they would under a more optimal traffic engineering              ical one found in our data centers shows that a VL network with
+system. To quantify the increase in link utilization VLB will suffer,        no over-subscription can be built for the same cost as the current
+we compare VLB’s maximum link utilization with that achieved by              network that has : over-subscription. Building a conventional
+other routing strategies on the VL topology for a full day’s traffic        network with no over-subscription would cost roughly x the cost
+matrices (TMs) (at min intervals) from the data center traffic data         of a equivalent VL network with no over-subscription. We find
+reported in Section ..                                                     the same factor of - cost difference holds across a range of
+     We first compare to adaptive routing (e.g., TeXCP []), which          over-subscription ratios from : to :. (We use street prices for
+routes each TM separately so as to minimize the maximum link                 switches in both architectures and leave out ToR and cabling costs.)
+utilization for that TM — essentially upper-bounding the best per-           Building an oversubscribed VL network does save money (e.g., a
+formance that real-time adaptive traffic engineering could achieve.          VL network with : over-subscription costs  less than a non-
+Second, we compare to best oblivious routing over all TMs so as to           oversubscribed VL network), but the savings is probably not worth
+minimize the maximum link utilization. (Note that VLB is just one            the loss in performance.
+among many oblivious routing strategies.) For adaptive and best
+oblivious routing, the routings are computed using linear programs
+in cplex. The overall utilization for a link in all schemes is com-          7. RELATED WORK
+puted as the maximum utilization over all routed TMs.                             Data-center network designs: Monsoon [] and Fat-tree []
+     In Figure , we plot the CDF for link utilizations for the three       also propose building a data center network using commodity swit-
+schemes. We normalized the link utilization numbers so that the              ches and a Clos topology. Monsoon is designed on top of layer
+maximum utilization on any link for adaptive routing is 1.0. The              and reinvents fault-tolerant routing mechanisms already estab-
+results show that for the median utilization link in each scheme,            lished at layer . Fat-tree relies on a customized routing primitive
+VLB performs about the same as the other two schemes. For the                that does not yet exist in commodity switches. VL, in contrast,
+most heavily loaded link in each scheme, VLB’s link capacity usage           achieves hot-spot-free routing and scalable layer- semantics us-
+is about  higher than that of the other two schemes. Thus, evalu-         ing forwarding primitives available today and minor, application-
+ations on actual data center workloads show that the simplicity and          compatible modifications to host operating systems. Further, our
+universality of VLB costs relatively little capacity when compared to        experiments using traffic patterns from a real data center show that
+much more complex traffic engineering schemes.                               random flow spreading leads to a network utilization fairly close
+     Cost and Scale: With the range of low-cost commodity devices            to the optimum, obviating the need for a complicated and expen-
+currently available, the VL topology can scale to create networks           sive optimization scheme suggested by Fat-tree. We cannot empir-
+ically compare with these approaches because they do not provide              VL is efficient. Our working prototype, built using commod-
+results on communication-intensive operations (e.g., data shuffle)       ity switches, approaches in practice the high level of performance
+that stress the network; they require special hardware []; and they     that the theory predicts. Experiments with two data-center services
+do not support agility and performance isolation.                        showed that churn (e.g., dynamic re-provisioning of servers, change
+     DCell [] proposes a dense interconnection network built by        of link capacity, and micro-bursts of flows) has little impact on TCP
+adding multiple network interfaces to servers and having the servers     goodput. VL’s implementation of Valiant Load Balancing splits
+forward packets. VL also leverages the programmability of servers,      flows evenly and VL achieves high TCP fairness. On all-to-all data
+however, it uses servers only to control the way traffic is routed as    shuffle communications, the prototype sustains an efficiency of 
+switch ASICs are much better at forwarding. Furthermore, DCell           with a TCP fairness index of ..
+incurs significant cabling complexity that may prevent large deploy-
+ments. BCube [] builds on DCell, incorporating switches for            Acknowledgements
+faster processing and active probing for load-spreading.
+     Valiant Load Balancing: Valiant introduced VLB as a random-         The many comments from our shepherd David Andersen and the
+ized scheme for communication among parallel processors inter-           anonymous reviewers greatly improved the final version of this pa-
+connected in a hypercube topology []. Among its recent appli-           per. John Dunagan provided invaluable help implementing the Di-
+cations, VLB has been used inside the switching fabric of a packet       rectory System.
+switch []. VLB has also been proposed, with modifications and
+generalizations [, ], for oblivious routing of variable traffic on   9. REFERENCES
+the Internet under the hose traffic model [].                            [] M. Al-Fares, A. Loukissas, and A. Vahdat. A scalable, commodity
+     Scalable routing: The Locator/ID Separation Protocol [] pro-            data center network architecture. In SIGCOMM, .
+poses “map-and-encap” as a key principle to achieve scalability and       [] M. Armbrust, A. Fox, R. Griffith, et al. Above the Clouds: A
+mobility in Internet routing. VL’s control-plane takes a simi-               Berkeley View of Cloud Computing UC Berkeley TR
+                                                                              UCB/EECS--.
+lar approach (i.e., demand-driven host-information resolution and         [] C. Chang, D. Lee, and Y. Jou. Load balanced Birkhoff-von
+caching) but adapted to the data center environment and imple-                Neumann switches, part I: one-stage buffering. IEEE HPSR, .
+mented on end hosts. SEATTLE [] proposes a distributed host-            [] Cisco. Data center Ethernet. http://www.cisco.com/go/dce.
+information resolution system running on switches to enhance Eth-         [] Cisco: Data center: Load balancing data center services, .
+ernet’s scalability. VL takes an end host based approach to this         [] K. C. Claffy, H. werner Braun, and G. C. Polyzos. A parameterizable
+problem, which allows its solution to be implemented today, in-               methodology for Internet traffic flow profiling. JSAC, , .
+                                                                          [] W. J. Dally and B. Towles. Principles and Practices of Interconnection
+dependent of the switches being used. Furthermore, SEATTLE                    Networks. Morgan Kaufmann Publishers, .
+does not provide scalable data plane primitives, such as multi-path,      [] N. G. Duffield, P. Goyal, A. G. Greenberg, P. P. Mishra, K. K.
+which are critical for scalability and increasing utilization of net-         Ramakrishnan, and J. E. van der Merwe. A flexible model for
+work resources.                                                               resource management in virtual private network. In SIGCOMM,
+     Commercial Networks: Data Center Ethernet (DCE) [] by                   .
+Cisco and other switch manufacturers shares VL’s goal of increas-        [] D. Farinacci, V. Fuller, D. Oran, D. Meyer, and S. Brim. Locator/ID
+                                                                              Separation Protocol (LISP). Internet-draft, Dec. .
+ing network capacity through multi-path. However, these industry         [] A. Greenberg, J. R. Hamilton, D. A. Maltz, P. Patel. The cost of a
+efforts are primarily focused on consolidation of IP and storage area         cloud: research problems in data center networks CCR, (), .
+network (SAN) traffic, which is rare in cloud-service data centers.      [] A. Greenberg, P. Lahiri, D. A. Maltz, P. Patel, and S. Sengupta.
+Due to the requirement to support loss-less traffic, their switches           Towards a next generation data center architecture: Scalability and
+need much bigger buffers (tens of MBs) than commodity Ethernet                commoditization. In PRESTO Workshop at SIGCOMM, .
+switches do (tens of KBs), hence driving their cost higher.              [] C. Guo, H. Wu, K. Tan, L. Shiy, Y. Zhang, and S. Lu. Dcell: A
+                                                                              scalable and fault-tolerant network structure for data centers. In
+                                                                              SIGCOMM, .
+8.    SUMMARY                                                            [] C. Guo, H. Wu, K. Tan, L. Shiy, Y. Zhang, and S. Lu. Bcube: A high
+                                                                              performance, server-centric network architecture for modular data
+     VL is a new network architecture that puts an end to the need           centers. In SIGCOMM, .
+for oversubscription in the data center network, a result that would     [] M. Handley, S. Floyd, J. Padhye, and J. Widmer. TCP friendly rate
+be prohibitively expensive with the existing architecture.                    control (TFRC): Protocol specification. RFC , .
+     VL benefits the cloud service programmer. Today, program-          [] R. Jain. The Art of Computer Systems Performance Analysis. John
+mers have to be aware of network bandwidth constraints and con-               Wiley and Sons, Inc., .
+                                                                         [] S. Kandula, D. Katabi, B. Davie, and A. Charny. Walking the
+strain server to server communications accordingly. VL instead               Tightrope: Responsive yet Stable Traffic Engineering. In
+provides programmers the simpler abstraction that all servers as-             SIGCOMM, .
+signed to them are plugged into a single layer  switch, with hotspot    [] C. Kim, M. Caesar, and J. Rexford. Floodless in SEATTLE: a scalable
+free performance regardless of where the servers are actually con-            ethernet architecture for large enterprises. In SIGCOMM, .
+nected in the topology. VL also benefits the data center operator as    [] M. Kodialam, T. V. Lakshman, and S. Sengupta. Efficient and
+today’s bandwidth and control plane constraints fragment the server           Robust Routing of Highly Variable Traffic. In HotNets, .
+                                                                         [] L. Lamport. The part-time parliament. ACM Transactions on
+pool, leaving servers (which account for the lion’s share of data cen-        Computer Systems, :–, .
+ter cost) under-utilized even while demand elsewhere in the data         [] M. Mathis, J. Heffner, and R. Raghunarayan. TCP extended
+center is unmet. Instead, VL enables agility: any service can be             statistics MIB. RFC , .
+assigned to any server, while the network maintains uniform high         [] S. Sinha, S. Kandula, and D. Katabi. Harnessing TCP’s burstiness
+bandwidth and performance isolation between services.                         with flowlet switching. In HotNets, .
+     VL is a simple design that can be realized today with available    [] Y. Zhang and Z. Ge. Finding critical traffic matrices. In DSN, June
+                                                                              .
+networking technologies, and without changes to switch control and       [] R. Zhang-Shen and N. McKeown. Designing a Predictable Internet
+data plane capabilities. The key enablers are an addition to the end-         Backbone Network. In HotNets, .
+system networking stack, through well-established and public APIs,
+and a flat addressing scheme, supported by a directory service.
+

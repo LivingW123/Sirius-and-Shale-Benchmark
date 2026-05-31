@@ -1,0 +1,1666 @@
+                                                                                                                              PDF Download
+                                                                                                                              3651890.3672248.pdf
+                                                                                                                              15 March 2026
+                                                                                                                              Total Citations: 10
+                                                                                                                              Total Downloads: 2554
+    .
+    .
+        Latest updates: hps://dl.acm.org/doi/10.1145/3651890.3672248
+
+
+
+
+                                                                                                                              .
+                                                                                                                              .
+        .
+        .
+    RESEARCH-ARTICLE
+    Shale: A Practical, Scalable Oblivious Reconfigurable Network
+
+
+
+
+                                                                                                                    .
+                                                                                                                    .
+                                                                                                                    Published: 04 August 2024
+
+
+
+
+                                                                                                                    .
+    DANIEL AMIR, Cornell University, Ithaca, NY, United States
+
+
+
+
+                                                                                                                    .
+                                                                                                                    Citation in BibTeX format
+
+
+
+
+                                                                                                                    .
+    .
+    NITIKA SARAN, Cornell University, Ithaca, NY, United States
+
+
+
+
+                                                                                                                    .
+                                                                                                                    ACM SIGCOMM '24: ACM SIGCOMM
+                                                                                                                    2024 Conference
+    .
+    TEGAN WILSON, Cornell University, Ithaca, NY, United States                                                     August 4 - 8, 2024
+                                                                                                                    NSW, Sydney, Australia
+    .
+    ROBERT KLEINBERG, Cornell University, Ithaca, NY, United States
+
+
+
+
+                                                                                                                    .
+                                                                                                                    .
+                                                                                                                    Conference Sponsors:
+    .
+    VISHAL SHRIVASTAV, Purdue University, West Lafayee, IN, United States                                          SIGCOMM
+    .
+    HAKIM WEATHERSPOON, Cornell University, Ithaca, NY, United States
+    .
+    .
+    .
+    Open Access Support provided by:
+    .
+    Purdue University
+    .
+    Cornell University
+    .
+                                                                        ACM SIGCOMM '24: Proceedings of the ACM SIGCOMM 2024 Conference (August 2024)
+                                                                                                                   hps://doi.org/10.1145/3651890.3672248
+                                                                                                                                      ISBN: 9798400706141
+.
+   Shale: A Practical, Scalable Oblivious Reconfigurable Network
+                    Daniel Amir                                              Nitika Saran                                       Tegan Wilson
+                Cornell University                                       Cornell University                                    Cornell University
+              Ithaca, New York, USA                                    Ithaca, New York, USA                                 Ithaca, New York, USA
+
+                Robert Kleinberg                                         Vishal Shrivastav                                 Hakim Weatherspoon
+                Cornell University                                      Purdue University                                      Cornell University
+              Ithaca, New York, USA                                West Lafayette, Indiana, USA                              Ithaca, New York, USA
+
+ABSTRACT                                                                                      Reconfigurable Network. In ACM SIGCOMM 2024 Conference (ACM SIG-
+Circuit-switched technologies have long been proposed for han-                                COMM ’24), August 4–8, 2024, Sydney, NSW, Australia. ACM, New York, NY,
+                                                                                              USA, 16 pages. https://doi.org/10.1145/3651890.3672248
+dling high-throughput traffic in datacenter networks, but recent
+developments in nanosecond-scale reconfiguration have created
+the enticing possibility of handling low-latency traffic as well. The                         1   INTRODUCTION
+novel Oblivious Reconfigurable Network (ORN) design paradigm                                  Traditional datacenter networks have been designed primarily us-
+promises to deliver on this possibility. Prior work in ORN designs                            ing packet switches. However, as network technologies and the de-
+achieved latencies that scale linearly with system size, making them                          sired characteristics of datacenter deployments continue to evolve,
+unsuitable for large-scale deployments. Recent theoretical work                               the limitations of packet switches are becoming more apparent. Due
+showed that ORNs can achieve far better latency scaling, proposing                            to the end of Moore’s Law and Dennard Scaling, packet switches
+theoretical ORN designs that are Pareto optimal in latency and                                face increasing difficulty in scaling to meet network demands with-
+throughput.                                                                                   out consuming unnecessarily large amounts of power, both within
+   In this work, we bridge multiple gaps between theory and prac-                             high-density racks [39] and throughout the datacenter [2]. As a
+tice to develop Shale, the first ORN capable of providing low-                                result, many emerging network designs have intentionally avoided
+latency networking at datacenter scale while still guaranteeing high                          using packet switches [9, 13, 18, 22, 24, 32, 40, 46]. Circuit switches
+throughput. By interleaving multiple Pareto optimal schedules in                              present an exciting alternative to packet switches due to their re-
+parallel, both latency- and throughput-sensitive flows can achieve                            duced power consumption [2, 39], and potential to scale to arbi-
+optimal performance. To achieve the theoretical low latencies in                              trary bandwidth (in the case of optical switches) [5, 24]. While
+practice, we design a new congestion control mechanism which                                  historically, slow reconfiguration times limited the applicability of
+is best suited to the characteristics of Shale. In datacenter-scale                           circuit switches to low-latency traffic, recent circuit switch designs
+packet simulations, our design compares favorably with both an                                have emerged that are capable of nanosecond-scale reconfiguration
+in-network congestion mitigation strategy, modern receiver-driven                             times, including both electrical [25] and optical [5, 8, 10] switches.
+protocols such as NDP, and an idealized analog for sender-driven                              Because circuit switches must be explicitly reconfigured to con-
+protocols. We implement an FPGA-based prototype of Shale, achiev-                             nect new source-destination pairs, using them imposes a design
+ing orders of magnitude better resource scaling than existing ORN                             challenge. Until recently, circuit switched network designs have ap-
+proposals. Finally, we extend our congestion control solution to                              proached this problem by dynamically recomputing circuit switch
+handle node and link failures.                                                                configurations in response to new traffic [17, 18, 40]. Unfortunately,
+                                                                                              this dynamic reconfiguration process is impractical at the nanosec-
+CCS CONCEPTS                                                                                  ond timescales possible with recent switch designs, making them
+• Networks → Data center networks; Network architectures;                                     ill-suited to supporting low-latency traffic.
+Network simulations.                                                                              Oblivious Reconfigurable Networks (ORNs) are a new network
+                                                                                              design paradigm that can realize the potential of modern, rapid
+KEYWORDS                                                                                      circuit switches. In ORNs, circuit switches are reconfigured oblivi-
+                                                                                              ous to traffic, using a predetermined schedule, thus eliminating the
+Optical Switches, Datacenter Networks, Nanosecond Switching
+                                                                                              latency inherent in classical designs. To support arbitrary traffic,
+ACM Reference Format:                                                                         ORNs use an oblivious routing scheme to route data indirectly to its
+Daniel Amir, Nitika Saran, Tegan Wilson, Robert Kleinberg, Vishal Shrivas-                    destination. By co-designing the schedule and routing scheme, good
+tav, and Hakim Weatherspoon. 2024. Shale: A Practical, Scalable Oblivious                     performance can be achieved regardless of the traffic pattern, with-
+                                                                                              out dynamically adapting any part of the network. RotorNet [27],
+                                                                                              Shoal [39], and Sirius [5] are three network designs following the
+                                                                                              ORN concept that have already been demonstrated on physical
+                                                                                              test-beds. However, these designs all maximize throughput at the
+This work is licensed under a Creative Commons Attribution International 4.0 License.         cost of poor latency scaling. As a result, they are not well suited to
+ACM SIGCOMM ’24, August 4–8, 2024, Sydney, NSW, Australia                                     support modern datacenter traffic, that comprises a wide mixture
+© 2024 Copyright held by the owner/author(s).
+ACM ISBN 979-8-4007-0614-1/24/08                                                              of flows (multiple traffic classes) with different throughput and
+https://doi.org/10.1145/3651890.3672248                                                       latency requirements [16].
+
+
+
+
+                                                                                        449
+ACM SIGCOMM ’24, August 4–8, 2024, Sydney, NSW, Australia                                                                D. Amir, N. Saran, T. Wilson, R. Kleinberg, V. Shrivastav, H. Weatherspoon
+
+
+          Intrinsic latency (timeslots)   106                                                                                       Node
+                                                                                                                          A    B    C D       E    F                A           B
+                                          105                                                                        1    B    C    D E       F    A
+
+
+
+
+                                                                                                          Timeslot
+                                               4
+                                                                                                                     2    C    D    E F       A    B       F                             C
+                                          10
+                                                                                                                     3    D    E    F A       B    C
+                                          103                                                                        4    E    F    A B       C    D
+                                                                                                                     5    F    A    B C       D    E                E           D
+                                          102
+
+                                               0.0   0.1     0.2       0.3       0.4      0.5         Figure 2: A single round-robin schedule for 6 nodes and con-
+                                                     Throughput (fraction of line rate)
+                                                                                                      nections formed over the course of the schedule.
+Figure 1: A comparison of the throughput and intrinsic laten-
+cies achievable by various tunings of Shale for a 100,000-node                                        clock drift. To support arbitrary traffic patterns, oblivious routing
+network. For our evaluation, timeslots begin every 5.632 ns.                                          is used to route data indirectly to its destination.
+                                                                                                          Several designs, including Rotornet [27], Shoal [39], and Sir-
+                                                                                                      ius [5], have been proposed following the ORN paradigm, all of
+    We present Shale, an ORN that generalizes existing designs to                                     which use similar, easy-to-express schedules and routing schemes.
+achieve a tunable tradeoff between throughput and latency scaling.                                    Here, we present an abstracted version of these designs which we
+For datacenter-scale networks, Shale can be tuned to achieve an                                       refer to as the Single Round-Robin Design (SRRD). As the name
+intrinsic latency multiple orders of magnitude lower than that of ex-                                 implies, this design uses a schedule based on a single round-robin
+isting systems such as Shoal, Rotornet, and Sirius (which all reduce                                  among all nodes in the system. We refer to one iteration of the
+to a special tuning of Shale), as shown in Figure 1. Shale achieves                                   schedule (one round-robin in this case) as an epoch.
+this tunable tradeoff by carefully choosing a schedule from a collec-                                     To support arbitrary workloads, the SRRD uses a routing scheme
+tion of ORN schedules, each of which has been shown to achieve a                                      based on Valiant Load Balancing (VLB) [45]. In VLB, when a node
+Pareto optimal tradeoff between throughput and latency [4]. Shale                                     has a cell to send, rather than sending it directly to the destination, it
+additionally proposes a novel interleaving technique (Section 3.2)                                    first sends to a random intermediate node in the system1 . The SRRD
+that carefully combines multiple ORN schedules. This allows multi-                                    accomplishes this in one hop, which we refer to as the spraying hop,
+ple traffic classes, such as low latency and high throughput traffic,                                 since it accomplishes packet spraying. Next, the cell is forwarded
+to simultaneously each be served on their ideal schedule.                                             directly to the destination. This is also accomplished in one hop in
+    Next, in order to achieve the Pareto optimal throughput-latency                                   the SRRD, which we refer to as a direct hop.
+tradeoff, the traffic needs to be uniformly load balanced across                                          Since half of all hops in the SRRD are spraying hops, while half
+all nodes in a Shale network (Section 3.1). This high degree of                                       are direct hops that end at the destination node, a fully-congested
+multi-pathing poses a challenge for existing congestion control                                       SRRD network achieves destination throughput of half of the line
+algorithms, that fall short in maintaining low queuing in the net-                                    rate. The use of VLB ensures that the network is evenly loaded
+work (Section 3.3). To overcome this, we design a novel congestion                                    across all workloads, preventing any bottleneck links that would
+control algorithm which extensively modifies an existing ORN                                          further reduce throughput.
+congestion control [39] to work in Shale’s multi-hop context. Our                                         Ignoring queuing for now, this design achieves a latency of 𝑁
+algorithm achieves bounded queuing with minimal resource and                                          timeslots in the worst case. The first hop to the intermediate node
+processing overheads. Finally, we extend our congestion control                                       takes place over the first timeslot. However, in the worst case, the
+mechanism to communicate node and link failures in real time,                                         cell may need to wait an entire epoch to be able to forward the cell
+allowing traffic to be rerouted with minimal impact on throughput                                     to the destination, for a total latency of 𝑁 timeslots. As a result,
+and latency (Section 3.4).                                                                            this design has poor latency scalability; while ORNs have been
+    Using both an FPGA-based hardware prototype and large-scale                                       proposed for systems with tens of thousands of nodes [5], systems
+packet simulations, we show that Shale’s mechanisms achieve close                                     based on the SRRD have thus far only been evaluated on hundreds
+to theoretical throughput and latency guarantees, while also achiev-                                  of nodes.
+ing up to 13× better tail latency and 20× better tail buffer occupancy
+than state-of-the-art congestion control protocols such as NDP [19].                                  3              SHALE
+    This work does not raise any ethical issues.                                                      In this section, we present Shale, which is a generalization of ex-
+                                                                                                      isting SRRD ORN designs, providing tunable tradeoff between
+2    BACKGROUND                                                                                       throughput and latency. We start by describing Shale’s schedule
+ORNs set up circuits based on a traffic-oblivious schedule which                                      and routing scheme, followed by how Shale combines its sched-
+can be expressed in terms of timeslots. During each timeslot, the                                     ules to support multiple traffic classes. Finally, we describe Shale’s
+schedule dictates which nodes are to be connected to which other                                      congestion control.
+nodes, and switches remain in a fixed configuration, allowing nodes
+to send a single cell. This schedule is run synchronously, enabled                                    1 Both the SRRD and Shale deviate from this slightly to improve latency. When a
+
+by nanosecond-scale clock synchronization [5, 21, 38] and careful                                     node has a cell to send, it sends the cell to the first neighbor it can, rather than a
+                                                                                                      random one. While long flows will sample all outgoing links, and flow arrival usually
+control of the propagation delay of each link. Timeslots are sepa-                                    produces sufficient randomness for short flows, additional mechanisms (described in
+rated by guard bands to allow switches to reconfigure and absorb                                      Section 3.3.2) ensure that intermediate nodes are well-distributed in all cases.
+
+
+
+
+                                                                                                450
+Shale: A Practical, Scalable Oblivious Reconfigurable Network                                                                              ACM SIGCOMM ’24, August 4–8, 2024, Sydney, NSW, Australia
+
+
+                                                                                                                                               Heavy-tailed workload, N=576, L=0.4
+                                                AA             BA            CA
+
+
+
+
+                                                                                                           99.9% FCT (size-normalized)
+                      Node                                                                                                                        Opera
+                                                                                                                                         400
+               AA BA CA · · · BC CC                                                                                                               Shale h=1 (same schedule
+                                                                                                                                                  as Shoal, Rotornet, Sirius)
+             1 BA CA AA · · · CC AC                                                                                                      300
+  Timeslot
+
+
+
+
+                                                                                                                                                                          Low-latency
+             2 CA AA BA · · · AC BC             AB             BB            CB
+
+
+
+
+                                                                                                                                                                                        Bulk
+                                                                                                                                         200
+             3 AB BB CB · · · BA CA
+             4 AC BC CC · · · BB CB                                                                                                      100
+
+                                                AC             BC            CC
+                                                                                                                                          0
+
+
+
+
+                                                                                                                                                      B
+
+                                                                                                                                                     kB
+
+                                                                                                                                                       B
+
+                                                                                                                                             6k kB
+
+                                                                                                                                                       B
+
+                                                                                                                                                       B
+
+                                                                                                                                                       B
+
+                                                                                                                                                       B
+
+
+                                                                                                                                              64 B
+                                                                                                                                                     B+
+Figure 3: Shale’s schedule with ℎ = 2 for nine nodes. Here,
+
+
+
+
+                                                                                                                                                   4k
+
+
+
+
+                                                                                                                                                    4k
+
+
+
+                                                                                                                                                   1M
+
+                                                                                                                                                   4M
+
+
+                                                                                                                                                     M
+
+                                                                                                                                                   2M
+
+                                                                                                                                                   4M
+                                                                                                                                                  16
+
+
+
+
+                                                                                                                                           25 56
+
+
+
+
+                                                                                                                                                  M
+                                                                                                                                                 15
+                                                                                                                                          0-
+
+
+
+
+                                                                                                                                                 -6
+
+
+
+                                                                                                                                                B-
+
+                                                                                                                                                1-
+
+
+
+
+                                                                                                                                                -3
+
+                                                                                                                                                -6
+                                                                                                                                              4-
+
+
+
+
+                                                                                                                                               -2
+
+
+
+
+                                                                                                                                              4-
+                                                                                                                                             16
+each node is labeled with two letters, and participates in
+
+
+
+
+                                                                                                                                             15
+
+                                                                                                                                             32
+                                                                                                                                            64
+                                                                                                                                                              Flow size
+round robins with nodes differing by only one letter.
+                                                                                                Figure 4: A comparison between similarly configured sim-
+3.1           Schedule and Routing Scheme                                                       ulations of Opera and Shale with 576 nodes. Under Opera,
+Our recent theoretical work [4] has shown that within the ORN                                   long flows are penalized due to long timeslots (over 8000 ns)
+design space, many Pareto optimal tradeoffs are possible between                                and use of RotorLB with a large number of nodes. Shale’s
+worst-case throughput and intrinsic latency (latency resulting from                             far shorter timeslots (∼5ns) leverage rapidly-reconfiguring
+the properties of the schedule and routing scheme, rather than                                  switches to enable low latencies for short flows without these
+queuing delay). Intuitively, this tradeoff exists because reducing                              compromises.
+intrinsic latency requires using paths with more hops, which have
+the flexibility to reach all nodes in the system using a shorter sched-                                                                 √
+ule. However, using more hops means each cell consumes more                                     latency equivalent to 2 epochs, or 2ℎ( ℎ 𝑁 − 1) timeslots. Because
+bandwidth over its entire path, reducing throughput. In our pre-                                of the use of VLB, flow is well-distributed throughout the network
+vious work [4], we proposed a family of theoretical ORN designs,                                on average for all workloads, leading to a worst-case throughput
+called EBS, which forms the basis for Shale’s schedule and routing                              guarantee of 2ℎ1 times line rate.
+scheme. EBS generalized the SRRD to use ℎ spraying and ℎ direct
+hops, rather than √ just one of each, achieving a maximum     intrinsic                         3.2   Handling Multiple Traffic Classes
+latency of O (ℎ ℎ 𝑁 ) and support throughput of 2ℎ     1 . This config-
+                                                                                                3.2.1 Existing approaches. Existing attempts to add support
+urable tradeoff between throughput and latency is always Pareto
+                                                                                                for multiple traffic classes to ORNs were motivated by the slow
+optimal for ORN designs, up to a constant factor in latency [4].
+                                                                                                reconfiguration times of existing optical circuit-switched technol-
+    Shale directly uses the EBS schedule. In this schedule, rather
+                                                                                                ogy, which can penalize the completion times of short flows when
+than participating in a single round-robin among all nodes, nodes
+                                                                                                used with ORNs. Opera [26] attempts to resolve this problem by
+instead participate in ℎ smaller round-robins, which we refer to as
+                                                                                                running a single round-robin schedule in parallel using multiple
+phases. Each√ node is assigned a unique set of ℎ coordinates ranging                            transceivers at each node. Under Opera’s schedule, at every point
+from√1 to ℎ 𝑁 . During a given phase, a node connects to each of                                in time, nodes are connected in a random expander graph. Each
+the ℎ 𝑁 − 1 nodes that match in all but a specific coordinate. An                               configuration is held for several microseconds, allowing short flows
+example of this schedule is shown in Figure 3.                                                  to be routed using multiple hops in a single expander topology.
+    Shale’s routing scheme adapts the EBS routing scheme to work                                Meanwhile, long flows are sent using the RotorLB transport pro-
+with fixed-size cells2 . Paths are constructed using VLB, and are                               tocol, which attempts to send traffic only when the source node is
+divided into spraying and direct hops. As in the SRRD, the first                                directly connected to the destination. For unbalanced workloads,
+spraying hop is taken to the first available neighboring node. Fol-                             RotorLB sends indirectly using VLB.
+lowing this, during the subsequent ℎ − 1 phases, a random hop is                                    While this approach completely removes the effect of reconfigu-
+taken. The first ℎ hops thus have the overall effect of randomizing                             ration delay from short flow latencies (allowing it to outperform
+all ℎ coordinates, sending the cell to a random intermediate node                               pure ORNs for the shortest flows), it also forces the use of long
+in the system. We refer to these hops as the spraying semi-path.                                timeslots during which nothing is reconfigured. This is because
+Afterwards, during each of the following ℎ phases, the cell is sent                             each circuit configuration must be held at least as long as an end-
+to the node which matches the destination in the corresponding                                  to-end RTT, ideally longer to ensure most short-flow packets make
+coordinate. This takes up to ℎ further hops, across up to ℎ adjacent                            it to their destination before a reconfiguration. Due to the speed
+phases. We refer to the ℎ direct hops as the direct semi-path.                                  of light, this duration can be orders of magnitude longer than the
+    For example, in ℎ = 2 Shale, a cell could be sent from node AA                              timeslot lengths that would otherwise be possible with new, rapidly-
+to node CC via the path AA→BA→BB→CB→CC. In this path, the                                       reconfiguring switches. When rapidly-reconfiguring switches are
+portion from AA to BB is the spraying semi-path, and from BB to                                 available, Opera has the effect of supporting low latencies at the
+CC is the direct semi-path.                                                                     expense of exacerbating certain scalability issues in the SRRD.
+    Overall, paths in Shale are up to 2ℎ hops long, and take place                                  Figure 4 shows a comparison between Shale with ℎ = 1 (using
+over up to 2ℎ adjacent phases. This corresponds to an intrinsic                                 the same schedule as systems like Rotornet, Shoal, and Sirius), and
+2 EBS’s design assumes fractional flow: each unit of flow is evenly divided between all
+                                                                                                Opera using similar 576-node configurations. We describe our Shale
+possible intermediate nodes. In Shale, fixed-size cells cannot be subdivided, and must          simulator setup, as well as the heavy-tailed workload used here,
+therefore each traverse a single path.                                                          in Section 5, and use the publicly available Opera simulator [28]
+
+
+
+
+                                                                                          451
+ACM SIGCOMM ’24, August 4–8, 2024, Sydney, NSW, Australia                                               D. Amir, N. Saran, T. Wilson, R. Kleinberg, V. Shrivastav, H. Weatherspoon
+
+
+with minor modifications to enable a similar simulation setup3 . For                          complete each schedule iteration, doubling both the intrinsic la-
+Opera, we use the same 15MB bulk flow cutoff as was used in its                               tency and the sensitivity to queuing. However, propagation delay
+original evaluation when testing this workload [26]. Both Shale                               remains unaffected, and the degree of queuing in a low-latency
+and Opera are configured with a total aggregate bandwidth of 400                              schedule may be reduced if long flows are delegated to a separate,
+Gbps at each node and a propagation delay of 500 ns. While Shale                              high-throughput sub-schedule. Similarly, a sub-schedule allocated
+is able to use a timeslot length of only 5.632 ns, Opera must hold                            half of the timeslots will only be able to support half as much
+each of its configurations for 8167 ns.                                                       throughput. However, the total throughput supported across in-
+   Due to RotorLB, bulk flows are heavily penalized by Opera, ex-                             terleaved high-throughput and low-latency sub-schedules will be
+periencing tail FCTs nearly 400 times slower than if they were sent                           greater than that supported by the low-latency schedule run in
+directly to the destination at line rate. This is because in this system                      isolation. We evaluate multiple interleaved configurations of Shale
+size, a node with a bulk flow to send will only be connected to the                           in Section 5.2.
+              1 of the time, a problem which will only worsen with
+destination 575
+system size. This slowing of long flows imposes a severe scalability                          3.3      Congestion Control
+limitation and makes RotorLB impractical for very large systems.                              Although Shale is based on an ORN design that achieves theoreti-
+   At the same time, one of the advantages of RotorLB is that bulk                            cally optimal intrinsic latency, in practice queuing can contribute
+traffic can be primarily buffered in the end-host’s networking stack                          a large fraction of total realized latencies. ORNs are particularly
+until a direct path is available. Abandoning this approach requires                           sensitive to queuing because their schedules empty at a rate of one
+buffering traffic at intermediate nodes. However, as timeslot lengths                         cell per schedule iteration, rather than at line rate4 . Congestion
+increase, the amount of traffic that must be buffered similarly in-                           control is a core ingredient of Shale.
+creases. This greatly increases the memory requirements to run                                   Shale differs from traditional packet-switched and circuit-switched
+such a system, compounding the high resource utilization imposed                              networks in ways that make many existing congestion control
+by scaling up SRRD-based systems (demonstrated in Figure 7).                                  mechanisms a poor fit. First, Shale relies heavily on multi-pathing,
+   Note that in Figure 4, the longest flows have a decreasing size-                           which is necessary to achieve good throughput on arbitrary work-
+normalized FCT. This behavior also appeared in the original evalu-                            loads in ORNs [4]. These paths overlap in intricate ways, resulting
+ation of Opera [26]. Despite this, for flows 128 MB and above, even                           in complex fate-sharing relationships that frustrate attempts to
+the flow with the lowest size-normalized FCT in Opera was slower                              address congestion on an end-to-end basis. At the same time, the
+than the highest size-normalized FCT in Shale.                                                fixed size of cells makes it expensive to send short control messages.
+3.2.2 Interleaving. Shale’s tuning parameter ℎ provides multiple                              Space can be reserved in each timeslot for exclusive use by control
+different schedules, each achieving a different tradeoff between                              messages, but if they are sent end-to-end, care must be taken to
+throughput and latency for all traffic. This enables a new method                             ensure they do not themselves get congested. Finally, congestion is
+of supporting multiple traffic classes, which we call interleaving, in                        likely to occur during all hops in a path - not just on the final hop
+which multiple sub-schedules are combined into a single schedule                              due to incast. These differences make congestion control algorithms
+which combines their benefits. Each sub-schedule is used as-is                                developed for packet-switched networks [12, 19, 30] potentially a
+with the routing unmodified, and each cell is routed on only one                              poor fit for Shale.
+sub-schedule, ensuring that the properties of each schedule are
+                                                                                              3.3.1 Causes of congestion in Shale. We identify two primary
+maintained. In its simplest form, interleaving can be achieved by
+                                                                                              forms of congestion in Shale: egress and path-collision congestion.
+simply alternating between two different sub-schedules every other
+                                                                                                  Egress congestion arises when cells with the same destination
+timeslot; for example, every even timeslot could be mapped to
+                                                                                              accumulate in queues leading to their destination. This can occur
+an entry of the higher-throughput ℎ = 2 schedule, while every
+                                                                                              due to incast in which the total sending rate to a destination exceeds
+odd timeslot could be mapped to an entry of the lower-latency
+                                                                                              its available bandwidth. If this congestion is not addressed imme-
+ℎ = 4 schedule. This allows short flows to be sent on a low latency
+                                                                                              diately, it quickly results in large amounts of queuing, as multiple
+schedule while sending long flows on a high throughput schedule,
+                                                                                              senders can send cells more quickly than they can be delivered.
+maximizing the benefits of both. Depending on the workload and
+                                                                                                  In Shale, egress congestion can also arise spontaneously due to
+desired performance, different ratios of timeslots can be allocated
+                                                                                              the paths taken by cells, even when the destination’s bandwidth is
+to each schedule.
+                                                                                              not exceeded. Randomized spraying ensures that traffic is evenly
+   In the future, Shale could even be interleaved with demand-
+                                                                                              distributed between the final links to a given destination on aver-
+aware sub-schedules, which may be beneficial for mixed or partially
+                                                                                              age. However, during a given time period, some final links may
+known demands.
+                                                                                              receive more cells than others. Once a final link develops queuing,
+Performance impacts. An interleaved ORN sub-schedule has                                      it remains until either fluctuations or congestion control result in
+increased latency and reduced throughput proportional to the frac-                            less flow being routed along that link, or the total sending rate to
+tion of timeslots allocated to the sub-schedule. For example, a sub-                          the destination decreases. Egress congestion is thus likely to be
+schedule allocated half of the timeslots will take twice as long to
+3 Opera’s simulator assumes end-hosts are connected to top-of-rack switches which             4 In Shale, increasing ℎ reduces the length of the schedule, allowing queues to drain
+actually participate in Opera. To compare to Shale which directly connects end-hosts,         faster, but also increases the number of hops, and therefore the number of queues each
+we simulate only one end-host connected to each TOR using a single 400 Gbps link,             cell traverses. Our evaluation shows that with effective congestion control, increasing
+and configure each TOR with 8 x 50 Gbps uplinks.                                              ℎ does indeed reduce latency even when congestion is considered.
+
+
+
+
+                                                                                        452
+Shale: A Practical, Scalable Oblivious Reconfigurable Network                                     ACM SIGCOMM ’24, August 4–8, 2024, Sydney, NSW, Australia
+
+
+                                                                                              Spray         Spray        Direct        Direct
+sustained even in the absence of incast, particularly for heavy-tailed
+workloads.
+                                                                                        AA            BA            BB            CB            CC
+   Path-collision congestion arises when cells with unrelated
+destinations happen to be enqueued at the same node to send on                                 CC,1         CC,0         CC,0
+the same link. Due to Shale’s use of many indirect paths (required
+to achieve good performance [4]), path collisions can occur be-                 Figure 5: An example path which a cell might take in ℎ = 2
+tween any two source-destination pairs. Unlike egress congestion,               Shale using hop-by-hop, showing both the hops taken by the
+path-collision congestion occurs for all workloads with high uti-               cell and the returned tokens.
+lization. However, because Shale uses many indirect paths for each
+flow, long-running flows do not create sustained load on queues
+distant from their destination. Path-collision congestion is both less             To prevent head-of-line blocking due to awaiting tokens, the
+workload dependent and more transient than egress congestion.                   second change is to transition away from strictly FIFO queues to
+   We address egress congestion with our hop-by-hop design. It                  PIEO (Push In Extract Out) queues [35]. These queues allow the
+extensively modifies an existing congestion control proposed for                first eligible cell to be extracted, even if it is not the first cell in the
+the SRRD [39] so that it can operate on Shale’s schedule. We address            queue. PIEO queues can be efficiently implemented in hardware, as
+path-collisions with our spray-short design, which allows inter-                we demonstrate in our hardware prototype. If there are no eligible
+mediate nodes to slightly deviate from Shale’s routing algorithm                cells in its send queue, a node can instead generate a new cell from
+based on their local queue lengths. We refer to the combination of              a flow it is sending, assuming that flow is itself eligible.
+the two as HBH+spray.                                                              The third change prevents the possibility of deadlocks. Due to
+                                                                                the arrangement of paths used by Shale, it is possible for a cycle of
+3.3.2 Hop-by-hop congestion control. Existing ORN proposals                     nodes to want to send each other cells with the same destination. If
+based on the SRRD have made use of a hop-by-hop congestion                      cells are only differentiated based on their destination, this would
+control design [39]. When an intermediate node receives a cell to               form a credit loop, causing a deadlock. To avoid this, hop-by-hop
+be forwarded, it counts how many cells are currently present in its             assigns cells to buckets, with each bucket corresponding to a given
+send queue to that destination node. When it next connects to the               destination and an index representing the number of remaining
+original sender, it uses space reserved in the cell header to send the          spraying hops. A cell’s eligibility is determined based on the bucket
+previously measured queue length. Because the queues are FIFO                   to which it will be assigned at the next hop, and tokens indicate
+and empty at a constant rate of one cell per epoch, the queue length            which buckets have become eligible, rather than which destinations.
+allows the sending node to predict exactly when the previously                  This results in a slightly different invariant compared to hop-by-
+sent cell will be forwarded. The sending node then waits that many              hop in the SRRD: At each intermediate node and at every point in
+epochs before sending a subsequent cell.                                        time, there is no more than one cell present in each bucket that was
+    This design maintains the following invariant: At each interme-             received from the same neighboring node.
+diate node and at every point in time, there is no more than one cell              This design avoids deadlocks by eliminating cycles between
+enqueued that was received from the same neighboring node and                   buckets. In the spraying semi-path, each bucket leads to another
+is intended for the same destination. In the context of the SRRD,               bucket with a lower index, so cycles are not possible. In the di-
+this invariant limits the number of forwarded cells in each queue               rect semi-path, all buckets used have an index of 0. Cycles are
+to the incast degree of the destination, bounding egress conges-                prevented by the fact that each hop leads to a node that matches
+tion. Additionally, due to the short path lengths used by the SRRD,             more coordinates of the destination.
+path-collision congestion can only occur on the first hop. Thus,                   For an example of how hop-by-hop works in practice, consider
+total congestion on each queue is limited to the sum of the outcast             a cell sent from node AA to node CC via the path shown in Figure 5.
+degree of the sender, and the incast degree of the destination.                 When the cell arrives at node BA after its first hop, it is tagged with
+Extending to Shale. To adapt this into our hop-by-hop design                    the previous hop AA, and because there is one remaining spraying
+intended for use in Shale, we make several significant changes. The             hop, it is assigned to bucket ⟨CC, 1⟩. Once node BA forwards the
+first change is necessary to support the longer multi-hop paths                 cell on its next hop, it subsequently sends the token ⟨CC, 1⟩ to node
+used in Shale. To maintain a similar invariant in this context, inter-          AA at the first opportunity. Following this, node AA may send
+mediate nodes may also need to wait to send particular cells on a               another cell to node BA which will be assigned to bucket ⟨CC, 1⟩.
+given link. However, it is not always possible to predict in advance               One more change completes the design of hop-by-hop. Because
+when a node will be able to forward a cell on its next hop. The first           a single node can generate multiple tokens intended for the same
+change is thus: rather than sending a queue length immediately                  neighbor in a single epoch in our design, we reserve space in each
+when a cell is received, an intermediate node waits until it actually           cell header for two tokens, ensuring that any backlogs drain quickly.
+does forward the cell, and then sends a token back to the previous              Impacts. Because hop-by-hop separates cells with different desti-
+hop. This token gives the previous hop permission to send a new                 nations into different buckets, it primarily addresses egress conges-
+cell with the same destination via the given intermediate node; such            tion. The invariant maintained by hop-by-hop limits the number of
+cells are now eligible to be sent via the given link. Note that after a         cells enqueued at each node destined to each destination, bounding
+cell is sent on its final hop, there is no subsequent hop and thus no           the queue lengths that can be created by egress congestion. In addi-
+token needs to be generated; cells are always eligible to be sent on            tion, hop-by-hop sends cells to uncongested destinations before to
+their final hop without regard to tokens.                                       congested destinations, improving performance during incast.
+
+
+
+
+                                                                          453
+ACM SIGCOMM ’24, August 4–8, 2024, Sydney, NSW, Australia                                  D. Amir, N. Saran, T. Wilson, R. Kleinberg, V. Shrivastav, H. Weatherspoon
+
+
+   The first negative impact of hop-by-hop is an increase in the                   𝑖 does not receive a cell from a neighboring node 𝑗, it assumes that
+size of cell headers. This increased overhead slightly decreases the               either the node or the link is failed. Once node 𝑖 establishes that a
+achievable throughput for all workloads.                                           failure has occurred, it immediately stops sending cells to node 𝑗,
+   More significant is the potential for hop-by-hop to limit through-              ensuring symmetric detection of link failures in case both nodes
+put when the propagation delay is too large relative to the epoch                  are still otherwise active.
+length. Once a node sends a cell, even if the next hop immediately                    To communicate information about failed links (and by extension,
+forwards it, it still takes at least twice the propagation delay to                failed nodes), we introduce invalidation tokens and re-validation
+receive a token back, which limits the sending rate of cells in the                tokens. These tokens have the same format as the regular tokens
+same bucket. This reduction in sending rate can be prevented by                    used by hop-by-hop, and can be sent using the same portion of
+allowing nodes to send multiple cells before receiving back a token;               the header by adding two bits to differentiate them. Nodes send
+we describe this in greater detail in Appendix D.                                  invalidation tokens to neighbors to indicate that they have no valid
+                                                                                   route for cells belonging to a given bucket. A re-validation token
+3.3.3 Spray via short queues. Our second design, spray-short,
+                                                                                   reverses the effect of a previously-sent invalidation token.
+targets path-collision congestion. This design modifies Shale’s rout-
+                                                                                      For buckets with zero remaining spraying hops, which corre-
+ing algorithm slightly: when a node enqueues a cell on a spraying
+                                                                                   spond to direct hops, a node can send a single invalidation token to
+hop, instead of choosing a random queue in the next phase in which
+                                                                                   communicate all destinations that cannot be reached through direct
+to enqueue the cell, it instead chooses the one with the fewest en-
+                                                                                   semi-paths due to a single failed link. This is possible because of
+queued cells (with ties broken randomly).
+                                                                                   the fact that direct semi-paths are deterministic and form a tree. An
+Impacts. Enqueuing a cell on a spraying hop in the shortest possible               invalidation token of the form 𝑗, 0 invalidates all direct semi-paths
+send queue ensures that it collides with as few other cells as possible.           to node 𝑗 itself, as well as to all child nodes of 𝑗 in this tree.
+This reduces the average number of path collisions in the network as                  Nodes use information gained from invalidation tokens to spray
+a whole, in turn reducing path-collision congestion. spray-short                   cells down paths that avoid failed links. We expand on this design
+may also ensure a more even load across the queues of a given                      in Appendix A.
+node, lowering tail queue lengths and reducing total queuing at
+                                                                                   Performance under failures. Routing around unusable paths
+each node.
+                                                                                   can impact the throughput of remaining flows, especially those
+   Because spray-short only uses locally available information at
+                                                                                   whose source or destination shares a phase group with a failed
+each node to decide which spraying hop to take, it adds no addi-
+                                                                                   node. Fortunately, recent theoretical work [49] has shown that
+tional overhead to cell headers. However, spray-short modifies
+                                                                                   as long as failed nodes are well-distributed, with no more than ℎ
+the routing algorithm to no longer be oblivious, departing from the
+                                                                                   nodes missing from any given phase group, Shale’s throughput
+theoretical model used in [4] and potentially breaking the through-
+                                                                                   guarantee is only reduced by a small factor. Performance can be
+put guarantee. When using spray-short, flow is not guaranteed
+                                                                                   maintained under arbitrary failures by occasionally exchanging the
+to be evenly distributed among spraying hops, even on average.
+                                                                                   coordinates of failed nodes in order to ensure an even distribution.
+Depending on the workload, some links might be largely avoided
+                                                                                   In Section 5.4, we show that even when up to 8% of nodes are failed,
+as spraying hops due to heavy load by traffic on direct hops. When
+                                                                                   Shale maintains high throughput for the remaining nodes.
+combined with hop-by-hop, spray-short might cause uneven fan-
+in near destination nodes, increasing hop-by-hop’s sensitivity to
+propagation delay (described in Section 3.3.2).
+                                                                                   4     IMPLEMENTATION
+   Despite these theoretical possibilities, we did not observe any                 We implement an FPGA-based prototype for Shale’s end-host in
+throughput reduction due to spray-short in our experiments. Re-                    Bluespec System Verilog [7], a high-level hardware description
+alizing a sustained reduction in throughput due to spray-short                     language that compiles to Verilog. Our prototype targets Terasic
+would require many flows to interact with each other such that for                 DE5-Net boards [44] comprising the Altera Stratix V FPGA [43],
+each flow, a small set of suboptimal spraying hops reliably have                   234 K Adaptive Logic Modules (ALMs), 52 Mbits (6.5 MB) SRAM,
+the shortest queues when cells from that flow arrive at intermedi-                 and four 10 Gbps network ports.
+ate nodes. This highly specific interaction appears to be extremely
+unlikely in practice, especially over a sustained period. We leave                 4.1    End-host Design
+further theoretical investigation to future work.                                  One of the main challenges of implementing Shale’s congestion
+                                                                                   control mechanism is that under hop-by-hop, nodes must send the
+3.4    Failures                                                                    first eligible enqueued cell, even if this cell is not at the head of the
+In order to support arbitrary workloads with good performance,                     queue. We accomplish this with per-neighbor PIEO (Push In Extract
+ORNs must route traffic via a large number of indirect paths, as                   Out) queues [35–37], which efficiently implement this capability.
+discussed in Section 3. As a result, a single failure in Shale impacts all         We store the contents of cells to be forwarded in per-phase, per-
+flows, as cells must avoid paths that traverse the failed node or link.            bucket FIFO queues which can be stored in DRAM, allowing us to
+To achieve this, failures must be both detected and communicated                   store just the bucket IDs in the PIEO queues. To ensure efficient
+throughout the system. We accomplish this through an extension                     eligibility testing, we store these PIEO queues along with the per-
+of hop-by-hop.                                                                     bucket available token counts in on-chip memory. Finally, we store
+   To detect failures in Shale, note that every epoch, each node                   a per-neighbor FIFO queue of tokens to be returned. We illustrate
+both sends and receives a cell from each of its neighbors. If a node               these data structures in Figure 6.
+
+
+
+
+                                                                             454
+Shale: A Practical, Scalable Oblivious Reconfigurable Network                                                                  ACM SIGCOMM ’24, August 4–8, 2024, Sydney, NSW, Australia
+
+
+                   Local token counts       Spraying queues
+                                                                                                                                     Total On-chip Memory Requirement
+     Bucket to                                                  Direct hop queues
+    index map                                                                                                               4 GB
+
+
+
+
+                                                                                                  On-chip memory needed
+      forward
+        map       Token return queues                                                                                     512 MB
+                                                                                                                                                  Shoal (similar schedule to
+                                                                                                                           64 MB                  Rotornet, Sirius, Shale h = 1)
+   reverse                                  Local ﬂow queues     Reorder queues
+     map                                                                                                                    8 MB                  Shale (h = 2)
+                                                                                                                                                  Shale (h = 4)
+                   PIEO queues                 # send ﬂows          # recv ﬂows                                             1 MB
+
+  On-Chip                                                                                                                 128 kB
+  Memory
+                                                             DRAM                                                          16 kB
+                                                                                                                                   5000   10000   15000    20000     25000
+                                                                                                                                                      N
+Figure 6: Memory layout of end-host implementation. Length
+                                                                                          Figure 7: On-chip memory required by Shoal (representative
+of PIEO and token queues are tunable.
+                                                                                          of Rotornet and Sirius due to similar schedules and routing)
+RX Path. When a node receives a cell, it first checks if it is the final                  and Shale for ℎ = 2 and ℎ = 4.
+destination of the cell. If it is, it places the cell into a reorder queue
+to be delivered to the application. Otherwise, the node determines
+whether the cell’s next hop should be a spraying or a direct hop,                         will use the same next hop anyway. This optimization   √ reduces the
+and determines the next hop as described in Section 2. It decreases                       total memory across all buckets and phases to ℎ 2 𝑁 ( ℎ 𝑁 − 1).
+the remaining spraying hops in the header if needed, and enqueues                            Our second optimization uses the fact that empirically in our
+the corresponding bucket ID in the PIEO queue for the next hop. It                        simulations, at any node and at any time, only a small fraction of
+then writes the cell contents to the FIFO buffer associated with the                      the ℎ𝑁 total possible buckets are active (with enqueued cells or
+cell’s bucket and the phase of the next hop. In parallel, the node                        outstanding tokens). Therefore, we only allocate cell buffers and
+also updates its local token counts to reflect any tokens that were                       token storage for a limited number of active buckets, set by the
+received in the cell header. These operations take 2 clock cycles in                      parameter 𝐴. To allocate indices, we use a freelist bitmap and a
+the critical path.                                                                        priority encoder. We store the mapping from bucket IDs to active
+                                                                                          bucket indices using a size ℎ𝑁 array, and the reverse mapping using
+TX path. At the start of each timeslot, each node updates its current
+                                                                                          a size√𝐴 array. This reduces the memory required for cell
+                                                                                                                                                  √ buffers to
+phase and neighbor, and attempts to dequeue an eligible bucket ID
+                                                                                          2𝐴ℎ( ℎ 𝑁 − 1) cells, and for local token counts to 𝐴ℎ( ℎ 𝑁 − 1).
+from the corresponding PIEO queue. If an eligible bucket exists in
+the queue, the first such bucket is returned, and the node reads a
+cell from the corresponding FIFO. If there is no eligible bucket, but                     4.3    Hardware Resource Scaling
+there is an eligible local flow, it sends a cell from the local flow’s                    An important concern for Shale’s scalability is its memory usage,
+queue. Otherwise, the node defaults to sending a dummy cell.                              both on-chip and in DRAM. Assuming each node has at most 𝐴
+   Once the cell to be sent is retrieved, the node adds up to 2 tokens                    active buckets at a time, at most 𝑄 𝑃 bucket IDs enqueued in each
+enqueued for the current neighbor to the header, and starts sending.                      PIEO queue, and at most 𝑄𝑇 tokens enqueued to return  √ to neighbors,
+In total, the operations in the TX path take up to 7 clock cycles in                      the total on-chip memory required by Shale is O (ℎ( ℎ 𝑁 − 1)(𝑄 𝑃 +
+the critical path. For a detailed breakdown of both the RX and TX                         𝑄𝑇 + 𝐴) + ℎ𝑁 ). Additionally, as described in the√ previous section,
+paths, see Appendix C.                                                                    Shale allocates space in DRAM to store 2𝐴ℎ( ℎ 𝑁 − 1) cells to be
+                                                                                          forwarded to the next hop.
+4.2      Optimizations                                                                       Shale’s most significant compute requirements stem from its use
+A naive version of our design would store the cells to be forwarded                       of PIEO queues, which use priority encoders for eligibility testing
+in per-neighbor, per-bucket FIFO queues. For each bucket and phase,                       and rank comparison. Because we only dequeue from one PIEO
+hop-by-hop ensures that we only receive one cell from                                     queue at a time, multiplexers can be used to share a single set of
+                                                   √ each neigh-
+bor in the phase. For spraying hops, because all ℎ 𝑁 − 1 of these                         priority encoders across all PIEO queues at the same node, ensuring
+cells could share the same bucket and next hop, each per-neighbor,                        scalability on this front.
+per-bucket queue must individually be capable of holding                                     Figure 7 shows how Shale’s memory requirements scale com-
+                                                             √ all of
+them. This inflates the memory required by a factor of√ℎ 𝑁 − 1,                           pared to existing designs, using Shoal [39] as a representative ex-
+meaning each node must reserve space for a total of ℎ 2 𝑁 ( ℎ 𝑁 − 1) 2                    ample. Shale’s memory requirements are based on the maximum
+cells across all neighbors and buckets. We use two optimizations to                       number of active buckets and PIEO queue length observed in our
+dramatically reduce this memory requirement.                                              scalability experiments (Section 5.5), which are both doubled to
+   For our first optimization, we observe that for spraying hops,                         account for other potential workloads. The disparity in memory
+per-bucket queues can be shared                                                           requirements is due to Shale’s reduced epoch length, which reduces
+                                 √ across all neighbors in a given                        the number of neighbors. Additionally, our memory optimizations
+phase. This resolves the factor ℎ 𝑁 − 1 over-allocation of memory
+described in the previous paragraph. Note that because cells on                           (which in practice do not transfer well to existing schedules) allow
+their spraying hops can be sent via any neighbor in the same phase,                       us to reduce the amount of on-chip memory required per neighbor.
+this optimization does not affect the correctness of the routing                          Takeaways. Shale with ℎ > 1 uses orders of magnitude fewer
+algorithm. While this optimization does not apply to direct hops, all                     hardware resources at datacenter scales than existing ORNs such
+direct hops to the same destination received from the same phase                          as Rotornet, Sirius, and Shoal.
+
+
+
+
+                                                                                    455
+ACM SIGCOMM ’24, August 4–8, 2024, Sydney, NSW, Australia                                                                D. Amir, N. Saran, T. Wilson, R. Kleinberg, V. Shrivastav, H. Weatherspoon
+
+
+5     EVALUATION
+We evaluate Shale using a custom packet-level simulator. In our
+simulation setup, end-hosts are equipped with a 400 Gbps network
+interface composed of eight 50 Gbps lanes, a configuration used by
+current 400 Gbps interfaces [31]. We assume a slot time of 45.056
+ns, composed of 40.96 ns of usable slot time, followed by a 4.096 ns
+guard band. The usable slot time of 40.96 ns, combined with the per-
+lane bandwidth of 50 Gbps, results in a total cell size of 256 bytes. We
+                                                                                     Figure 8: Throughput and queuing for the hardware proto-
+reserve 12 bytes of each cell for the cell header, resulting in a payload
+                                                                                     type compared to packet simulations.
+of 244 bytes. Similar to [39], we take advantage of the eight lanes
+offered by each link to connect to neighbors in parallel, allowing a
+                                                                                                                           Interleaving h=1 and h=4                         Interleaving h=2 and h=4
+new timeslot to begin every 5.632 ns on average. The bandwidth
+
+
+
+
+                                                                                  99.9% FCT (size-normalized)
+                                                                                                                1250                   s=0%, L=0.48              1250                       s=0%, L=0.24
+of each lane, as well as size of the guard band, are achievable by                                                                     (Shoal,Rotornet,Sirius)                              s=20%, L=0.216
+                                                                                                                1000                   s=20%, L=0.408            1000
+an optical ORN based on tunable lasers, as demonstrated in [5].                                                                        s=40%, L=0.336
+                                                                                                                                                                                            s=40%, L=0.192
+                                                                                                                                                                                            s=50%, L=0.18
+To approximate a datacenter-scale network, we use a propagation                                                  750                   s=50%, L=0.27              750
+                                                                                                                                                                                            s=100%, L=0.12
+                                                                                                                                       s=100%, L=0.12
+delay of 0.5 𝜇s, or 89 timeslots, and simulate 10,000 nodes except                                               500                                              500
+
+where otherwise specified.                                                                                       250                                              250
+
+   We use synthetic workloads with flow sizes modeled after pub-                                                   0                                                0
+                                                                                                                         B   B    B     B  B     B   B B +                B   B    B     B  B     B   B B +
+lished datacenter traces. Flows arrive according to a Poisson process,                                                 4k 16k 64k 56k -1M -4M 6M 4M MB                  4k 16k 64k 56k -1M -4M 6M 4M MB
+                                                                                                                   0-    4- 16- 4-2 kB      1 4-1 6-6 64            0-    4- 16- 4-2 kB      1 4-1 6-6 64
+                                                                                                                                6     6            1                             6     6            1
+and sources and destinations are chosen with uniform probability                                                                    25 Flow size                                     25 Flow size
+
+across all nodes. The first workload [6], which we call the short flow               Figure 9: Size-normalized FCTs for the heavy-tailed work-
+workload, uses the flow size distribution reported in a measurement                  load under various interleaved schedules. 𝑠 is the portion of
+study of production datacenters. The largest flow size in this work-                 timeslots allocated to the ℎ = 4 subschedule, while 𝐿 is the
+load is 3 MB, and it produces primarily path-collision congestion.                   load factor used for each schedule.
+We run its simulations for 2 million timeslots. The second workload
+[14], which we call the heavy-tailed workload, mimics a data mining                  schedule. We simulate a propagation delay of 2.5 𝜇s and use 512B
+workload. This workload features flow sizes of up to 1 GB, and                       cells. All hosts are synchronized to the same clock. Accounting for
+thus produces significant levels of egress congestion. We run its                    overheads, we begin a new timeslot every 68 cycles, resulting in an
+simulation for 50 million timeslots.                                                 available bandwidth of 9.412 Gbps.
+   To demonstrate performance under high utilization, we run our
+                                                                                    Takeaways. Both our hardware prototype and packet simulator
+workloads at load factors near the theoretical throughput guarantee.
+                                                                                    achieve almost exactly the same throughput and maximum queue
+The load factor 𝐿 is defined as the average sending rate at each
+                                                                                    lengths in these simulations (the differences are due to different ran-
+node, divided by the total available bandwidth at each node. On
+                                                                                    domization in spraying). For both ℎ = 2 and ℎ = 4, the throughput
+ℎ = 2, we use a load factor of 𝐿 = 0.24, while on ℎ = 4 we use
+                                                                                    is above the theoretical guarantee of 2.353 Gbps and 1.176 Gbps, re-
+𝐿 = 0.12, approaching the throughput guarantee of each.
+                                                                                    spectively. This helps confirm that both are correctly implemented,
+   In order to evaluate performance across a wide range of flow
+                                                                                    and that the hardware optimizations described in Section 4.1 do
+sizes, we normalize each flow’s completion time based on its size.
+                                                                                    not impact correctness.
+For a flow with a length of 𝐹 cells in a system with a propagation
+delay of 𝑃 timeslots, the amount of time it would take to transmit
+                                                                                     5.2                                Interleaving
+the flow at line rate across one hop is 𝐹 +𝑃. We divide the actual flow
+completion time 𝑡 by this value to compute the size-normalized                       Figure 9 shows the results of simulating the heavy-tailed work-
+        𝑡 . After normalizing each individual flow’s FCT, we divide
+FCT, 𝐹 +𝑃                                                                            load on various interleaved schedules with 10,000 nodes. For each
+flows into buckets based on their flow size and compute statistics                   schedule, the 𝑠 parameter indicates what portion of the timeslots
+independently for each bucket.                                                       are used by the higher-ℎ sub-schedule, which is used by short flows.
+                                                                                     Longer flows are sent on the lower-ℎ sub-schedule which uses the
+                                                                                     remaining timeslots. The cutoff length is chosen to allow equiva-
+5.1    Hardware Prototype and Simulator                                              lent utilization of both for our given workload. Here, we run each
+We begin by validating both our hardware prototype and our packet-                   schedule at almost the theoretical throughput limit, demonstrating
+level simulator by simulating identical permutation workloads on                     increased throughput with interleaving. Note that when 𝑠 = 100%,
+both, shown in Figure 8. To ensure that the hardware simulation                      the higher-ℎ sub-schedule is used for all traffic, and when 𝑠 = 0%,
+is tractable, we simulate only 16 end hosts, using both ℎ = 2 and                    only the lower-ℎ sub-schedule is used. For ℎ = 1, the schedule is
+ℎ = 4 schedules. We simulate our hardware prototype using the                        identical to Rotornet, Shoal, and Sirius.
+ModelSim FPGA simulator [29]. Our simulation uses a clock speed                         Interleaving allows the lower short-flow latencies of higher-ℎ
+of 156.25 MHz (resulting in a clock cycle of 6.4 ns) and 10 Gbps                     schedules to be achieved while supporting much higher through-
+links, as found on the Terasic DE5-Net board equipped with Altera                    put. As fewer timeslots are allocated to the higher-ℎ subschedule,
+Stratix V FPGA [43]. To connect the nodes, we also implement a                       the time taken for each subschedule iteration increases, usually re-
+switch which connects these nodes according to Shale’s connection                    sulting in longer latencies. At the same time, the reduced flow-size
+
+
+
+
+                                                                            456
+Shale: A Practical, Scalable Oblivious Reconfigurable Network                                                                                         ACM SIGCOMM ’24, August 4–8, 2024, Sydney, NSW, Australia
+
+
+cutoff means that more flows are allocated to the low-ℎ subschedule                                                                                        Short ﬂow workload — N=10,000
+                                                                                                                                                        h=2                                                                          h=4
+
+
+
+
+                                                                                  99.99% buffer occupancy (cells)
+instead. This can occasionally improve latency in the higher-ℎ sub-                                                 4000                                                                4000
+schedule, as with the 𝑠 = 40% schedule outperforming the 𝑠 = 50%
+                                                                                                                    3000                                                                3000
+schedule when interleaving ℎ = 1 and ℎ = 4 on this workload.
+                                                                                                                    2000                                                                2000
+Takeaways. Interleaving allows Shale to simultaneously and scal-
+ably achieve high throughput and low latency. Depending on the                                                      1000                                                                1000
+specific requirements, network operators can choose an interleav-
+                                                                                                                       0                                                                   0
+ing that balances latency and throughput.                                                                                         ne prio    IS
+                                                                                                                                                  D                 t
+                                                                                                                                                       RD NDP hor -hop pray                        n   e
+                                                                                                                                                                                                            pr
+                                                                                                                                                                                                                 io   IS
+                                                                                                                                                                                                                           D                     t
+                                                                                                                                                                                                                                    RD NDP hor -hop pray
+                                                                                                                             no                                   s                             no                                             s
+                                                                                                                                                               y-   by +s                                                                   y-   by +s
+                                                                                                                                                           p ra op- BH                                                                  p ra op- BH
+                                                                                                                                                         s       h    H                                                               s       h    H
+
+
+
+
+                                                                                  99.9% FCT (size-normalized)
+5.3     Congestion Control Mechanism                                                                                1000                                                                1000
+
+                                                                                                                     800                                                                 800
+We first evaluate our congestion control mechanisms, demonstrat-
+                                                                                                                     600                                                                 600
+ing the effectiveness of the combined HBH+spray.
+                                                                                                                     400                                                                 400
+Baselines. We use four alternative mechanisms as baselines.
+                                                                                                                     200                                                                 200
+(1) none provides a baseline of Shale with no additional congestion                                                    0                                                                   0
+    control. Shale implicitly prioritizes forwarded cells over newly                                                        4k
+                                                                                                                              B
+                                                                                                                                     16
+                                                                                                                                        kB         4k
+                                                                                                                                                      B
+                                                                                                                                                             56
+                                                                                                                                                                kB
+                                                                                                                                                                         1M
+                                                                                                                                                                            B
+                                                                                                                                                                                  4M
+                                                                                                                                                                                    B
+                                                                                                                                                                                               4k
+                                                                                                                                                                                                 B
+                                                                                                                                                                                                           16
+                                                                                                                                                                                                              k   B
+                                                                                                                                                                                                                               4k
+                                                                                                                                                                                                                                 B
+                                                                                                                                                                                                                                     56
+                                                                                                                                                                                                                                        kB
+                                                                                                                                                                                                                                                1M
+                                                                                                                                                                                                                                                  B
+                                                                                                                                                                                                                                                        4M
+                                                                                                                                                                                                                                                           B
+                                                                                                                       0-          4-           -6        -2          B-       1-          0-          4-                  -6     -2         B-       1-
+                                                                                                                                             16        64          6k                                                 16       64          6k
+    originated cells, providing a primitive admission control (which                                                                             Flow size 2
+                                                                                                                                                                 5
+                                                                                                                                                                                                                           Flow size 2
+                                                                                                                                                                                                                                         5
+
+    remains active in other designs).                                                                                                                 none                 ISD           NDP                                  hop-by-hop
+                                                                                                                                                      prio                 RD            spray-short                          HBH+spray
+(2) priority provides a baseline of Shale with in-network sched-
+    uling. Prior works [3] have shown that sending packets from                       Figure 10: Buffer occupancies and normalized flow comple-
+    shortest flow first results in near-optimal mean flow completion                  tion times for the short flow workload.
+    times. In priority, when a cell arrives at a node, it is assigned a
+    priority value 𝑝 = 𝑡 + ℓ ∗ 𝐸 based on its arrival time 𝑡, the overall
+    size ℓ of the flow to which it belongs (preventing starvation),
+                                                                                    Short flow workload. We begin by examining the performance
+    and the epoch length 𝐸. Cells with lower priorities are sent first.
+                                                                                    of our various congestion control mechanisms and baselines using
+(3) ISD (Idealized Sender-Driven) provides a very optimistic upper
+                                                                                    the short flow workload, which primarily creates path collision
+    bound for the performance achievable by an end-to-end sender-
+                                                                                    congestion.
+    driven congestion control mechanism which aims to achieve fair
+                                                                                        The lower graphs in Figure 10 show the FCTs achieved by various
+    sharing between senders, such as the TCP suite of algorithms.
+                                                                                    congestion control mechanisms for the short flow workload. As
+    In this design, nodes have clairvoyant, up-to-date knowledge
+                                                                                    expected, spray-short is quite effective at improving tail flow
+    of how many flows are currently being sent to each destination
+                                                                                    completion times for all flow size categories. While hop-by-hop on
+    in the network. Whenever a node starts or finishes sending a
+                                                                                    its own is not well-suited for this workload, as it mainly addresses
+    flow, the global view of flows is immediately updated for all
+                                                                                    egress congestion, it still limits queuing, especially for ℎ = 4. The
+    nodes. Nodes limit their sending rate to ensure that the total
+                                                                                    best queuing and FCTs are achieved by the combined HBH+spray.
+    amount of traffic being sent to each receiver does not exceed a
+                                                                                        priority’s scheduling policy optimizes mean flow completion
+    maximum bandwidth 𝑅. We use an 𝑅 of 1.25      2ℎ , a low value that             time [3] (For mean FCT graphs, see Appendix B.1); here, this comes
+    still allows the throughput bound to be reached.
+                                                                                    at the expense of tail latency. ISD and RD are clearly mismatched
+(4) RD and NDP are both based on the receiver-driven transport
+                                                                                    with this workload, having only marginal differences compared to
+    protocol used by NDP [19], but simplified to only use PULL
+                                                                                    none. This demonstrates the need to address path-collision conges-
+    messages. NDP also uses packet trimming, providing a close
+                                                                                    tion using in-network interventions, rather than end-to-end rate
+    approximation to NDP within the context of Shale. As with
+                                                                                    limiting. While NDP performs decently in this test, it is not quite
+    hop-by-hop, this protocol reserves a portion of each timeslot
+                                                                                    as effective as spray-short and HBH+spray. Even though NDP had
+    to send small control messages. However, here control messages
+                                                                                    a lower maximum queue length than spray-short for both ℎ = 2
+    are sent end-to-end using the same routing as regular cells. To
+                                                                                    and ℎ = 4 (for queue length graphs, see Appendix B.2), many more
+    reduce the queuing encountered by these control messages,
+                                                                                    queues reach near this maximum length. This made cells more
+    only one PULL message is sent for every 20 cells received from
+                                                                                    likely to encounter long queuing delays.
+    each sender.
+                                                                                        In some of the lines in these graphs, the normalized FCT for
+   NDP has good performance when used with packet spraying                          4-16 kB flows is longer than for 0-4 kB flows. For both of these
+on packet-switched networks. In this environment, queuing is al-                    flow sizes, the FCT is dominated by the latency of the most-delayed
+most exclusively due to incast, occurring in the queue between the                  cell. When the cell latency distribution has an especially long tail,
+destination TOR and end-host [19]. This greatly differs from Shale,                 4-16 kB flows are more likely to sample deep into this tail, resulting
+where queuing can occur throughout the path. For our NDP, we use                    in worse tail FCTs.
+a maximum queue length of 100 to prevent too many cells from                            The top two graphs in Figure 10 show the tail buffer occupancies,
+being dropped and reducing throughput due to retransmissions.                       or total number of enqueued cells, at each node over the course
+Despite this conservative cutoff, when running the heavy-tailed                     of the simulation. As with flow completion times, spray-short is
+workload under ℎ = 4, over 3% of packets are dropped.                               highly effective at reducing buffer occupancy for this workload.
+
+
+
+
+                                                                            457
+   ACM SIGCOMM ’24, August 4–8, 2024, Sydney, NSW, Australia                                                                                                                                      D. Amir, N. Saran, T. Wilson, R. Kleinberg, V. Shrivastav, H. Weatherspoon
+
+
+                                                               Heavy tailed workload — N=10,000
+                                                       h=2 (log scale)                                   h=4 (log scale)
+99.99% buffer occupancy (cells)
+
+
+
+
+                                  106                                               106
+
+                                  105                                               105
+
+                                  104                                               104
+                                       3
+                                  10                                                103
+
+                                  102                                               102
+
+                                  101                                               101
+
+                                  100                                               100
+                                                                         t                                                    t
+                                             ne prio   IS
+                                                         D   RD NDP hor -hop pray              ne prio   IS
+                                                                                                              D   RD NDP hor -hop pray
+                                           no                        -s    y s               no                           -s    y s               Figure 12: Throughput achieved with 10K nodes under fail-
+                                                                  ray p-b H+                                           ray p-b H+
+                                                               sp     ho HB                                         sp     ho HB
+                                                                                                                                                  ures, and the lower bound without failures.
+99.9% FCT (size-normalized)
+
+
+
+
+                                       5                                                 5
+                                  10                                                10
+
+                                  104                                               104
+                                                                                                                                                                                                                        h=2                                                                h=4
+
+
+
+
+                                                                                                                                               Maximum active buckets
+                                  103                                               103
+
+                                  102                                               102                                                                                       1000                                                                      1000
+
+
+                                  101                                               101
+                                                                                                                                                                                        500                                                              500
+                                  100                                               100
+                                           B   B  B    B MB MB MB MB B+                      B   B  B    B MB MB MB MB B+
+                                         4k 6k 4k 6k                                       4k 6k 4k 6k
+                                       0- 4-1 6-6 -25 B-1 1-4 -16 -64 64M                0- 4-1 6-6 -25 B-1 1-4 -16 -64 64M                                                               0                                                                0
+                                              1 64    6k        4 16                            1 64    6k        4 16
+                                                    25 Flow size                                      25 Flow size                                                                            96 61 00 41 36 61 16 25                                              96 61 00 41 36 61 16 25
+                                                                                                                                                                                            40 65 100 146 207 285 384 506                                        40 =65 100 146 207 285 384 506
+                                                             none         ISD       NDP                           hop-by-hop                                                              N= N= N= N= N= N= N= N=                                          N=      N N= N= N= N= N= N=
+                                                             prio         RD        spray-short                   HBH+spray
+
+
+
+
+                                                                                                                                                           Max PIEO queue length
+                                                                                                                                                                                        100                                                              100
+
+    Figure 11: Buffer occupancies and normalized flow comple-                                                                                                                            75                                                               75
+
+    tion times for the heavy-tailed workload.                                                                                                                                            50                                                               50
+
+                                                                                                                                                                                         25                                                               25
+
+    Combining with hop-by-hop results in even lower buffer occu-                                                                                                                          0                                                                0
+                                                                                                                                                                                              96 61 00 41 36 61 16 25                                              96 61 00 41 36 61 16 25
+    pancy, particularly for ℎ = 4.                                                                                                                                                          40 65 100 146 207 285 384 506                                        40 =65 100 146 207 285 384 506
+                                                                                                                                                                                          N= N= N= N= N= N= N= N=                                          N=      N N= N= N= N= N= N=
+                                                                                                                                                          99.9% FCT (size-normalized)
+
+
+
+
+       Finally, we measured throughput over the course of the work-                                                                                                                     200                                                              200
+                                                                                                                                                                                                                                                                              N=4096                     N=20736
+    load. For this workload, following an initial ramp-up period, all                                                                                                                                                                                                         N=6561                     N=28561
+                                                                                                                                                                                        150                                                              150                  N=10000                    N=38416
+    mechanisms achieved average throughput within 2.5% of 𝐿, the                                                                                                                                                                                                              N=14641                    N=50625
+    target load. In particular, spray-short does not negatively affect                                                                                                                  100                                                              100
+
+    the throughput of this workload.                                                                                                                                                     50                                                               50
+
+  Heavy-tailed workload. This workload produces considerable                                                                                                                              0                                                                0
+  egress congestion, leading to FCTs and queuing differing by mul-                                                                                                                            B        kB            B         kB          B        B          B         B             B       kB         B       B
+                                                                                                                                                                                           4k       16            4k        56          1M       4M         4k       16
+                                                                                                                                                                                                                                                                        k           4k      56         1M       4M
+                                                                                                                                                                                         0-       4-           -6        -2          B-        1-         0-       4-          -6        -2         B-        1-
+                                                                                                                                                                                                            16        64          6k                                         16       64          6k
+  tiple orders of magnitude between different congestion control                                                                                                                                               Flow size 2
+                                                                                                                                                                                                                                5
+                                                                                                                                                                                                                                                                                  Flow size 2
+                                                                                                                                                                                                                                                                                                5
+
+  mechanisms.                                                                                                                                     Figure 13: Active buckets, queue lengths, and FCTs for the
+     The lower graphs in Figure 11 show tail FCTs. For this workload,                                                                             short flow workload as system size scales.
+  hop-by-hop is effective at reducing tail latencies. In particular,
+  short flows have their FCTs reduced by 2-3 orders of magnitude
+  compared to none. HBH+spray brings an additional improvement.
+                                                                                                                                                  heavy-tailed workload when ℎ = 4. In the latter case, HBH+spray
+  In particular, for ℎ = 4, HBH+spray achieves tail normalized FCTs
+                                                                                                                                                  achieves over an order of magnitude better short flow FCTs and
+  of under 24 for short flows. Because of ℎ = 4’s use of 8-hop paths,
+                                                                                                                                                  buffer occupancy than NDP. For the heavy-tailed workload on ℎ = 2,
+  this is within 3x of the theoretical limit without queuing. For ℎ = 2,
+                                                                                                                                                  it is only significantly outperformed by the idealized ISD baseline.
+  while HBH+spray limits queuing, tail latencies are slightly higher
+  than for NDP and significantly higher than the idealized ISD. This
+  is due to cases where short flows are incasted with long flows.                                                                                 5.4                                           Performance under Failures
+  hop-by-hop treats all cells to the same destination identically, so                                                                           We evaluate the effect of node failures on throughput for 10K nodes
+  cells from short flows experience the same egress congestion as cells                                                                         with Shale ℎ = 2, 4. We use a synthetic workload consisting of
+  from incasted long flows; we discuss this further in Appendix B.3.                                                                            10 overlaid permutation traffic matrices to specifically benchmark
+     The top graphs in Figure 11 show the observed tail buffer oc-                                                                              the effect on throughput. Our permutations do not include the
+  cupancy. While spray-short is able to slightly reduce tail buffer                                                                             failed nodes, ensuring that we properly measure the throughput
+  occupancies, by maintaining its queuing invariant, hop-by-hop is                                                                              achievable by the remaining nodes. We run this simulation for 2
+  able to reduce them by several orders of magnitude, outperforming                                                                             million timeslots and report the average destination throughput
+  both RD and NDP. HBH+spray achieves even better performance: for                                                                              over the course of the run. Figure 12 shows the results of our
+  ℎ = 4, nodes at the 99.99th percentile had fewer than 100 cells                                                                               experiment.
+  enqueued in total.                                                                                                                             Takeaways. Under node failures, throughput is reduced roughly
+  Takeaways. Shale’s congestion control, HBH+spray, outperforms                                                                                  in proportion to the number of failed nodes. As long as most nodes
+  all of our baselines on both the short flow workload, and on the                                                                               are active, good throughput is maintained.
+
+
+
+
+                                                                                                                                         458
+Shale: A Practical, Scalable Oblivious Reconfigurable Network                                    ACM SIGCOMM ’24, August 4–8, 2024, Sydney, NSW, Australia
+
+
+5.5     Scalability                                                             Non-oblivious reconfigurable networks. Hybrid networks such
+To demonstrate the scalability of Shale, we consider two metrics: (i)           as Helios [11] and c-Through [47] combine packet switches and
+the hardware resource requirements to buffer packets and (ii) the               MEMS-based optical circuit switches to build low cost, high band-
+tail flow completion times. We simulate the short flow workload                 width datacenter networks. These works rely on a central controller
+with systems of various sizes between 4,096 nodes and 50,625 nodes,             to periodically reconfigure the optical circuit switch based on the
+as shown in Figure 13. The top graphs show the maximum number                   current traffic demand. Jupiter Evolving [33] augments a traditional
+of active buckets and maximum PIEO queue length observed, two                   datacenter network by connecting machine aggregation blocks
+important values for determining the hardware resources required                with optical switches. These switches reconfigure infrequently, and
+(as discussed in Section 4.3). The bottom graphs show the 99.9%                 use traffic engineering to ensure efficient use of the resulting direct-
+size-normalized FCTs.                                                           connect topology. TopoOpt [48] uses optical switches to create an
+   Even when scaling system size by over an order of magnitude,                 optimized direct-connect topology for DNN model training, and
+ℎ = 2 Shale only uses 2.5 times more active buckets, and PIEO                   customizes the all-reduce algorithm to best match the resulting
+queue lengths appear to plateau. ℎ = 4 Shale is even more resource              topology. The recent Lightwave Fabrics paper [24] combines both
+efficient, with the number of active buckets remaining nearly flat,             an in-chip-interconnection and a datacenter-wide optical network
+and queue lengths increasing by only around 50%. For ℎ = 2, there               to create optimized fixed topologies for machine learning jobs.
+is at most a 2x increase in short-flow FCTs, while for ℎ = 4, Shale             These works demonstrate the incredible potential of optical circuit
+maintains almost exactly the same short flow latencies.                         switches, but require extensive knowledge or even engineering of
+                                                                                workloads, reducing their flexibility compared to ORNs.
+Takeaways. Shale has exceptional scalability. Both latencies and
+hardware resource requirements are similar even when scaling the                Ethernet flow control. Ethernet flow control attempts to prevent
+system size by over an order of magnitude, especially for ℎ = 4.                packet loss, creating a lossless link layer. Ethernet flow control at-
+                                                                                tempts to prevent packet loss, creating a lossless link layer. PAUSE
+                                                                                frames [41] allow an overloaded node to request that its neighbors
+6     RELATED WORK                                                              pause sending. This pause affects all traffic, potentially creating
+                                                                                new congestion at previous hops which can cascade throughout
+Existing ORN designs. RotorNet [27] proposes a datacenter-wide                  the network [34]. Priority Flow Control, or PFC [42], allows sepa-
+ORN based on Rotor switches, a form of optical circuit switch that              rate pausing of 8 traffic classes, but otherwise suffers from similar
+requires committing to a fixed schedule. Prototype Rotor switches               weaknesses. Thanks to Shale’s highly regular schedule and rout-
+were demonstrated with a reconfiguration time of 150 𝜇s, but it was             ing, we show that it is practical to avoid head-of-line blocking in
+argued that 10 𝜇s should be possible for a production switch. Sir-              hop-by-hop, avoiding these issues.
+ius [5] evolves on RotorNet by using tunable lasers and diffraction
+gratings to reconfigure the network far more rapidly, achieving a               Asynchronous Transfer Mode (ATM). ATM networks operate us-
+guard band of only 3.84 ns. Shoal [39] proposes an electronic ORN               ing virtual circuits, in which end hosts must negotiate a path before
+within a resource-disaggregated rack. By using circuit switches,                sending traffic. Under credit-based congestion control [20], ATM
+Shoal reduces power consumption compared to packet switches,                    switches implemented flow control on a per-virtual-circuit basis,
+supporting 100s of nodes in a single rack.                                      with nodes exchanging credits to indicate free buffer space, similar
+   While there has been clear progress in improving the hardware                to tokens in hop-by-hop. By maintaining credit per-destination,
+capabilities and reach of ORNs, these designs all use a schedule                hop-by-hop is able to achieve similar isolation capabilities to credit-
+and routing scheme similar to the one described in Section 2. As                based congestion control while being coordination free.
+a result, all of these systems have poor latency scalability. Shale
+represents a major step forward for ORNs by introducing a tunable               7    CONCLUSION
+tradeoff between throughput and latency. Because it is agnostic to              In this paper, we introduced Shale, a practical, scalable ORN de-
+the specific hardware implementation, Shale can extend all three                sign. Shale generalizes existing ORN designs to achieve a tunable
+of these designs, enabling them to scale to far larger environments.            tradeoff between throughput and latency scaling that is Pareto op-
+   Opera [26] uses greatly expanded timeslots, configuring the                  timal among all ORN designs (up to a constant factor). We show
+network as a new expander graph during each timeslot, allowing                  that by interleaving multiple tunings in parallel, both latency- and
+latency-sensitive traffic to be routed via multiple hops on a single            throughput-sensitive flow can be routed on the most advantageous
+configuration. We discuss the consequences of this design and com-              schedule. In order to deliver low latency, we developed hop-by-hop
+pare it to interleaving in Shale in Section 3.2.1. Cerberus [15] uses a         and spray-short, two congestion control mechanisms that syn-
+derivative of the Rotornet ORN design as one component of an opti-              ergize with each other to provide a complete solution. We imple-
+cal datacenter network, along with demand-aware reconfiguration                 mented an FPGA-based prototype end-host, showing that Shale
+and static graphs. This demonstrates the potential of using ORNs                can scale to datacenter-sized networks while using orders of mag-
+as a building block of demand-aware networks, as we propose to do               nitude fewer hardware resources than existing ORN designs. We
+with interleaving. MARS [1] analyzes ORNs through the properties                also extended Shale’s congestion control to communicate node and
+of the time-collapsed connection graph, and uses this to derive                 link failures, and showed that Shale continues to operate well even
+a tradeoff between throughput and buffering of forwarded cells.                 under failures. Shale’s design is agnostic to the specific switching
+However, as with [4] it does not consider the effects of queuing at             technology, and thus enables ORNs in all domains to be scaled to
+intermediate nodes.                                                             larger network sizes than would be practical with existing designs.
+
+
+
+
+                                                                          459
+ACM SIGCOMM ’24, August 4–8, 2024, Sydney, NSW, Australia                                                   D. Amir, N. Saran, T. Wilson, R. Kleinberg, V. Shrivastav, H. Weatherspoon
+
+
+AVAILABILITY                                                                                      [15] Chen Griner, Johannes Zerwas, Andreas Blenk, Manya Ghobadi, Stefan Schmid,
+                                                                                                       and Chen Avin. 2021. Cerberus: The power of choices in datacenter topology
+Our packet-level Shale simulator and FPGA end-host prototype are                                       design-a throughput perspective. Proceedings of the ACM on Measurement and
+available under an open-source license at https://reconfigurable-                                      Analysis of Computing Systems 5, 3 (2021), 1–33.
+                                                                                                  [16] Matthew P. Grosvenor, Malte Schwarzkopf, Ionel Gog, Robert N. M. Watson,
+networks.github.io/.                                                                                   Andrew W. Moore, Steven Hand, and Jon Crowcroft. 2015. Queues Don’t Matter
+                                                                                                       When You Can JUMP Them!. In 12th USENIX Symposium on Networked Systems
+ACKNOWLEDGMENTS                                                                                        Design and Implementation (NSDI 15). USENIX Association, Oakland, CA, 1–
+                                                                                                       14. https://www.usenix.org/conference/nsdi15/technical-sessions/presentation/
+We would like to thank our shepherd, Hitesh Ballani, and our anony-                                    grosvenor
+mous reviewers for their extensive and constructive feedback. This                                [17] Daniel Halperin, Srikanth Kandula, Jitendra Padhye, Paramvir Bahl, and David
+                                                                                                       Wetherall. 2011. Augmenting data center networks with multi-gigabit wireless
+work was supported in part by NSF grants CHS-1955125, DBI-                                             links. In Proceedings of the ACM SIGCOMM 2011 conference. 38–49.
+2019674, CNS-2331111, CAREER-2239829, CCF-2402851, and CCF-                                       [18] Navid Hamedazimi, Zafar Qazi, Himanshu Gupta, Vyas Sekar, Samir R. Das, Jon P.
+                                                                                                       Longtin, Himanshu Shah, and Ashish Tanwer. 2014. FireFly: A Reconfigurable
+2402852, a Microsoft Investigator Fellowship, and research awards                                      Wireless Data Center Fabric Using Free-Space Optics. In Proceedings of the 2014
+from Google and Cisco (23089533).                                                                      ACM Conference on SIGCOMM (SIGCOMM ’14). Association for Computing Ma-
+                                                                                                       chinery, New York, NY, USA, 319–330. https://doi.org/10.1145/2619239.2626328
+                                                                                                  [19] Mark Handley, Costin Raiciu, Alexandru Agache, Andrei Voinescu, Andrew W.
+REFERENCES                                                                                             Moore, Gianni Antichi, and Marcin Wójcik. 2017. Re-Architecting Datacenter
+ [1] Vamsi Addanki, Chen Avin, and Stefan Schmid. 2023. Mars: Near-optimal through-                    Networks and Stacks for Low Latency and High Performance. In SIGCOMM.
+     put with shallow buffers in reconfigurable datacenter networks. Proceedings of               [20] Raj Jain. 1996. Congestion control and traffic management in ATM networks:
+     the ACM on Measurement and Analysis of Computing Systems 7, 1 (2023), 1–43.                       Recent advances and a survey. Computer Networks and ISDN systems 28, 13 (1996),
+ [2] Slavisa Aleksic. 2010. Electrical Power Consumption of Large Electronic and                       1723–1738.
+     Optical Switching Fabrics. 95 – 96. https://doi.org/10.1109/PHOTWTM.2010.                    [21] Ki Suh Lee, Han Wang, Vishal Shrivastav, and Hakim Weatherspoon. 2016. Glob-
+     5421958                                                                                           ally Synchronized Time via Datacenter Networks. In Proceedings of the 2016 ACM
+ [3] Mohammad Alizadeh, Shuang Yang, Milad Sharif, Sachin Katti, Nick McKeown,                         SIGCOMM Conference (SIGCOMM ’16). Association for Computing Machinery,
+     Balaji Prabhakar, and Scott Shenker. 2013. PFabric: Minimal near-Optimal Data-                    New York, NY, USA, 454–467. https://doi.org/10.1145/2934872.2934885
+     center Transport. In SIGCOMM.                                                                [22] Sergey Legtchenko, Nicholas Chen, Daniel Cletheroe, Antony Rowstron, Hugh
+ [4] Daniel Amir, Tegan Wilson, Vishal Shrivastav, Hakim Weatherspoon, Robert                          Williams, and Xiaohan Zhao. 2016. XFabric: A Reconfigurable In-Rack Network
+     Kleinberg, and Rachit Agarwal. 2022. Optimal Oblivious Reconfigurable Net-                        for Rack-Scale Computers. In 13th USENIX Symposium on Networked Systems
+     works. In Proceedings of the 54th Annual ACM SIGACT Symposium on Theory of                        Design and Implementation (NSDI 16). USENIX Association, Santa Clara, CA, 15–
+     Computing (STOC 2022). Association for Computing Machinery, New York, NY,                         29. https://www.usenix.org/conference/nsdi16/technical-sessions/presentation/
+     USA, 1339–1352. https://doi.org/10.1145/3519935.3520020                                           legtchenko
+ [5] Hitesh Ballani, Paolo Costa, Raphael Behrendt, Daniel Cletheroe, Istvan Haller,              [23] Jason Lei and Vishal Shrivastav. 2024. Seer: Enabling Future-Aware Online
+     Krzysztof Jozwik, Fotini Karinou, Sophie Lange, Kai Shi, Benn Thomsen, et al.                     Caching in Networked Systems. In 21st USENIX Symposium on Networked Systems
+     2020. Sirius: A Flat Datacenter Network with Nanosecond Optical Switching. In                     Design and Implementation (NSDI 24). USENIX Association, Santa Clara, CA, 635–
+     Proceedings of the Annual conference of the ACM Special Interest Group on Data                    649. https://www.usenix.org/conference/nsdi24/presentation/lei
+     Communication on the applications, technologies, architectures, and protocols for            [24] Hong Liu, Ryohei Urata, Kevin Yasumura, Xiang Zhou, Roy Bannon, Jill Berger,
+     computer communication. 782–797.                                                                  Pedram Dashti, Norm Jouppi, Cedric Lam, Sheng Li, et al. 2023. Lightwave
+ [6] Theophilus Benson, Aditya Akella, and David A. Maltz. 2010. Network Traffic                       Fabrics: At-Scale Optical Circuit Switching for Datacenter and Machine Learning
+     Characteristics of Data Centers in the Wild. In Proceedings of the 10th ACM                       Systems. In Proceedings of the ACM SIGCOMM 2023 Conference. 499–515.
+     SIGCOMM Conference on Internet Measurement (IMC ’10). Association for Com-                   [25] Macom M21605 Crosspoint Switch [n. d.]. Macom M21605 Crosspoint Switch.
+     puting Machinery, New York, NY, USA, 267–280. https://doi.org/10.1145/1879141.                    https://www.macom.com/products/product-detail/M21605/. ([n. d.]).
+     1879175                                                                                      [26] William M. Mellette, Rajdeep Das, Yibo Guo, Rob McGuinness, Alex C. Snoeren,
+ [7] Bluespec [n. d.]. Bluespec SystemVerilog. http://wiki.bluespec.com/bluespec-                      and George Porter. 2020. Expanding across time to deliver bandwidth efficiency
+     systemverilog-and-compiler. ([n. d.]).                                                            and low latency. In 17th USENIX Symposium on Networked Systems Design and
+ [8] Q. Cheng, A. Wonfor, J. L. Wei, R. V. Penty, and I. H. White. 2014. Demonstration of              Implementation (NSDI 20). USENIX Association, Santa Clara, CA, 1–18. https:
+     the feasibility of large-port-count optical switching using a hybrid Mach-Zehnder                 //www.usenix.org/conference/nsdi20/presentation/mellette
+     interferometer-semiconductor optical amplifier switch module in a recirculating              [27] William M. Mellette, Rob McGuinness, Arjun Roy, Alex Forencich, George Pa-
+     loop. Opt. Lett. 39, 18 (Sep 2014), 5244–5247. https://doi.org/10.1364/OL.39.005244               pen, Alex C. Snoeren, and George Porter. 2017. RotorNet: A Scalable, Low-
+ [9] Paolo Costa, Hitesh Ballani, Kaveh Razavi, and Ian Kash. 2015. R2C2: A Network                    complexity, Optical Datacenter Network. In Proceedings of the Conference of
+     Stack for Rack-scale Computers. In Proceedings of the 2015 ACM Conference on                      the ACM Special Interest Group on Data Communication (SIGCOMM ’17). As-
+     Special Interest Group on Data Communication (SIGCOMM ’15). ACM, New York,                        sociation for Computing Machinery, New York, NY, USA, 267–280. https:
+     NY, USA, 551–564. https://doi.org/10.1145/2785956.2787492                                         //doi.org/10.1145/3098822.3098838
+[10] M. Ding, A. Wonfor, Q. Cheng, R. V. Penty, and I. H. White. 2017. Scalable,                  [28] William M. Mellette and George Porter. 2020. opera-sim. https://github.com/
+     low-power-penalty nanosecond reconfigurable hybrid optical switches for data                      TritonNetworking/opera-sim. (2020). https://github.com/TritonNetworking/
+     centre networks. In 2017 Conference on Lasers and Electro-Optics (CLEO). 1–2.                     opera-sim
+[11] Nathan Farrington, George Porter, Sivasankar Radhakrishnan, Hamid Hajabdolali                [29] Modelsim [n. d.].         ModelSim-Intel® FPGAs Standard Edition Software.
+     Bazzaz, Vikram Subramanya, Yeshaiahu Fainman, George Papen, and Amin                              https://www.intel.com/content/www/us/en/software-kit/750637/modelsim-
+     Vahdat. 2010. Helios: a hybrid electrical/optical switch architecture for modular                 intel-fpgas-standard-edition-software-version-20-1.html.            ([n.       d.]).
+     data centers. In Proceedings of the ACM SIGCOMM 2010 Conference (SIGCOMM                          https://www.intel.com/content/www/us/en/software-kit/750637/modelsim-
+     ’10). Association for Computing Machinery, New York, NY, USA, 339–350. https:                     intel-fpgas-standard-edition-software-version-20-1.html
+     //doi.org/10.1145/1851182.1851223                                                            [30] Behnam Montazeri, Yilong Li, Mohammad Alizadeh, and John Ousterhout. 2018.
+[12] Peter X Gao, Akshay Narayan, Gautam Kumar, Rachit Agarwal, Sylvia Ratnasamy,                      Homa: A Receiver-Driven Low-Latency Transport Protocol Using Network Pri-
+     and Scott Shenker. 2015. phost: Distributed near-optimal datacenter transport                     orities. In SIGCOMM.
+     over commodity network fabric. In Proceedings of the 11th ACM Conference on                  [31] QSFP-DD MSA. 2020. QSFP-DD Hardware Specification for QSFP DOUBLE DEN-
+     Emerging Networking Experiments and Technologies. 1–12.                                           SITY 8X PLUGGABLE TRANSCEIVER. http://www.qsfp-dd.com/wp-content/
+[13] Monia Ghobadi, Ratul Mahajan, Amar Phanishayee, Nikhil Devanur, Janard-                           uploads/2020/08/QSFP-DD-Hardware-rev5.1.pdf. (2020).
+     han Kulkarni, Gireeja Ranade, Pierre-Alexandre Blanche, Houman Rastegarfar,                  [32] George Porter, Richard Strong, Nathan Farrington, Alex Forencich, Pang Chen-
+     Madeleine Glick, and Daniel Kilper. 2016. ProjecToR: Agile Reconfigurable Data                    Sun, Tajana Rosing, Yeshaiahu Fainman, George Papen, and Amin Vahdat. 2013.
+     Center Interconnect. In Proceedings of the 2016 ACM SIGCOMM Conference (SIG-                      Integrating Microsecond Circuit Switching into the Data Center. In Proceedings of
+     COMM ’16). Association for Computing Machinery, New York, NY, USA, 216–229.                       the ACM SIGCOMM 2013 Conference on SIGCOMM (SIGCOMM ’13). Association
+     https://doi.org/10.1145/2934872.2934911                                                           for Computing Machinery, New York, NY, USA, 447–458. https://doi.org/10.1145/
+[14] Albert Greenberg, James R Hamilton, Navendu Jain, Srikanth Kandula,                               2486001.2486007
+     Changhoon Kim, Parantap Lahiri, David A Maltz, Parveen Patel, and Sudipta                    [33] Leon Poutievski, Omid Mashayekhi, Joon Ong, Arjun Singh, Mukarram Tariq,
+     Sengupta. 2009. VL2: A scalable and flexible data center network. In Proceedings                  Rui Wang, Jianan Zhang, Virginia Beauregard, Patrick Conner, Steve Gribble,
+     of the ACM SIGCOMM 2009 conference on Data communication. 51–62.                                  et al. 2022. Jupiter evolving: transforming google’s datacenter network via optical
+
+
+
+
+                                                                                            460
+Shale: A Practical, Scalable Oblivious Reconfigurable Network                                  ACM SIGCOMM ’24, August 4–8, 2024, Sydney, NSW, Australia
+
+
+     circuit switches and software-defined networking. In Proceedings of the ACM
+     SIGCOMM 2022 Conference. 66–85.
+[34] S-A Reinemo, Tor Skeie, Thomas Sodring, Olav Lysne, and O Trudbakken. 2006.
+     An overview of QoS capabilities in InfiniBand, advanced switching interconnect,
+     and ethernet. IEEE Communications Magazine 44, 7 (2006), 32–38.
+[35] Vishal Shrivastav. 2019. Fast, Scalable, and Programmable Packet Scheduler in
+     Hardware. In Proceedings of the ACM Special Interest Group on Data Communica-
+     tion (SIGCOMM ’19). Association for Computing Machinery, New York, NY, USA,
+     367–379. https://doi.org/10.1145/3341302.3342090
+[36] Vishal Shrivastav. 2022. Programmable Multi-Dimensional Table Filters for Line
+     Rate Network Functions. In Proceedings of the ACM Special Interest Group on Data
+     Communication (SIGCOMM ’22). Association for Computing Machinery, New
+     York, NY, USA, 649–662. https://doi.org/10.1145/3544216.3544266
+[37] Vishal Shrivastav. 2022. Stateful Multi-Pipelined Programmable Switches. In
+     Proceedings of the ACM Special Interest Group on Data Communication (SIGCOMM
+     ’22). Association for Computing Machinery, New York, NY, USA, 663–676. https:
+     //doi.org/10.1145/3544216.3544269
+[38] Vishal Shrivastav, Ki Suh Lee, Han Wang, and Hakim Weatherspoon. 2019. Glob-
+     ally Synchronized Time via Datacenter Networks. IEEE/ACM Transactions on
+     Networking 27, 4 (2019), 1401–1416. https://doi.org/10.1109/TNET.2019.2918782
+[39] Vishal Shrivastav, Asaf Valadarsky, Hitesh Ballani, Paolo Costa, Ki Suh Lee, Han
+     Wang, Rachit Agarwal, and Hakim Weatherspoon. 2019. Shoal: A Network
+     Architecture for Disaggregated Racks. In 16th USENIX Symposium on Networked
+     Systems Design and Implementation (NSDI 19). USENIX Association, Boston, MA.
+     https://www.usenix.org/conference/nsdi19/presentation/shrivastav
+[40] Ankit Singla, Atul Singh, and Yan Chen. 2012. OSA: An Optical Switching Archi-
+     tecture for Data Center Networks with Unprecedented Flexibility. In Presented
+     as part of the 9th USENIX Symposium on Networked Systems Design and Imple-
+     mentation (NSDI 12). USENIX, San Jose, CA, 239–252. https://www.usenix.org/
+     conference/nsdi12/technical-sessions/presentation/chen_kai
+[41] IEEE Computer Society. 1997. IEEE Standards for Local and Metropolitan Area
+     Networks: Specification for 802.3 Full Duplex Operation. IEEE Std 802.3x-1997
+     and IEEE Std 802.3y-1997 (Supplement to ISO/IEC 8802-3: 1996/ANSI/IEEE Std 802.3,
+     1996 Edition) (1997).
+[42] IEEE Computer Society. 2011. IEEE Standard for Local and metropolitan area
+     networks–Media Access Control (MAC) Bridges and Virtual Bridged Local Area
+     Networks–Amendment 17: Priority-based Flow Control. IEEE Std 802.1Qbb-
+     2011 (Amendment to IEEE Std 802.1Q-2011 as amended by IEEE Std 802.1Qbe-2011
+     and IEEE Std 802.1Qbc-2011) (2011), 1–40. https://doi.org/10.1109/IEEESTD.2011.
+     6032693
+[43] Stratix V [n. d.]. Intel® Stratix® Series FPGAs and SoCs. https://www.intel.com/
+     content/www/us/en/products/details/fpga/stratix.html. ([n. d.]). https://www.
+     intel.com/content/www/us/en/products/details/fpga/stratix.html
+[44] Terasic [n. d.]. DE5-Net FPGA development kit. http://de5-net.terasic.com.tw.
+     ([n. d.]).
+[45] Leslie G Valiant and Gordon J Brebner. 1981. Universal schemes for parallel
+     communication. In Proceedings of the thirteenth annual ACM symposium on Theory
+     of computing. 263–277.
+[46] Meg Walraed-Sullivan, Jitendra Padhye, and David A. Maltz. 2014. Theia: Simple
+     and Cheap Networking for Ultra-Dense Data Centers. In Proceedings of the 13th
+     ACM Workshop on Hot Topics in Networks (HotNets-XIII). ACM, New York, NY,
+     USA, Article 26, 7 pages. https://doi.org/10.1145/2670518.2673885
+[47] Guohui Wang, David G. Andersen, Michael Kaminsky, Konstantina Papagiannaki,
+     T.S. Eugene Ng, Michael Kozuch, and Michael Ryan. 2010. c-Through: Part-time
+     Optics in Data Centers. In Proceedings of the ACM SIGCOMM 2010 Conference
+     (SIGCOMM ’10). Association for Computing Machinery, New York, NY, USA,
+     327–338. https://doi.org/10.1145/1851182.1851222
+[48] Weiyang Wang, Moein Khazraee, Zhizhen Zhong, Manya Ghobadi, Zhihao Jia,
+     Dheevatsa Mudigere, Ying Zhang, and Anthony Kewitsch. 2023. { TopoOpt } :
+     Co-optimizing Network Topology and Parallelization Strategy for Distributed
+     Training Jobs. In 20th USENIX Symposium on Networked Systems Design and
+     Implementation (NSDI 23). 739–767.
+[49] Tegan Wilson, Daniel Amir, Vishal Shrivastav, Hakim Weatherspoon, and Robert
+     Kleinberg. 2022. Extending Optimal Oblivious Reconfigurable Networks to All N
+     (APOCS 2022).
+
+
+
+
+                                                                                         461
+ACM SIGCOMM ’24, August 4–8, 2024, Sydney, NSW, Australia                                                                       D. Amir, N. Saran, T. Wilson, R. Kleinberg, V. Shrivastav, H. Weatherspoon
+
+
+APPENDIX                                                                                                                                                Short ﬂow workload — N=10,000
+                                                                                                                                                    h=2                                                                 h=4
+                                                                                                                200                                                                     200
+
+
+
+
+                                                                                  Mean FCT (size-normalized)
+Appendices are supporting material that has not been peer-reviewed.
+                                                                                                                150                                                                     150
+
+
+A     EXPANDING ON NODE FAILURES                                                                                100                                                                     100
+
+A single node or link failure in Shale impacts all flows in the sys-                                             50                                                                      50
+tem, as cells must now be sprayed so as to avoid paths that traverse
+the failed node or link. Achieving this requires three ingredients:                                               0
+                                                                                                                            B
+                                                                                                                                                                                          0
+                                                                                                                         4k          kB        4k
+                                                                                                                                                  B         kB          B           B
+                                                                                                                                                                                               4k
+                                                                                                                                                                                                 B        kB        4k
+                                                                                                                                                                                                                      B         kB         B        B
+                                                                                                                     0-           16                     56          1M          4M       0-           16                    56          1M      4M
+detecting failures, propagating information about failures, and react-                                                          4-        16
+                                                                                                                                             -6       -2
+                                                                                                                                                               6k
+                                                                                                                                                                  B-        1-                       4-        16
+                                                                                                                                                                                                                 -6       -2
+                                                                                                                                                                                                                                   6k
+                                                                                                                                                                                                                                      B-       1-
+                                                                                                                                                   64        5                                                         64        5
+                                                                                                                                              Flow size 2                                                         Flow size 2
+ing to information about failures. We implement these ingredients
+                                                                                                                                                     Heavy tailed workload — N=10,000
+through an extension of hop-by-hop.                                                                                                       h=2 (log scale)                                                      h=4 (log scale)
+    To detect failures in Shale, note that nodes both send and receive
+
+
+
+
+                                                                                   Mean FCT (size-normalized)
+                                                                                                                105                                                                     105
+
+a cell from each of their neighbors once per epoch, even if there is no                                         104                                                                     104
+traffic to send. If a node 𝑖 does not receive a cell from a neighboring                                         103                                                                     103
+node 𝑗, it can conservatively assume that either the node or the                                                     2
+                                                                                                                10                                                                      102
+link is failed. Once node 𝑖 establishes that a failure has occurred,
+                                                                                                                     1
+                                                                                                                10                                                                      101
+it immediately stops sending cells to node 𝑗, ensuring symmetric
+                                                                                                                     0
+                                                                                                                10                                                                      100
+detection of link failures in case both nodes are still otherwise
+                                                                                                                        4 kB 6kB 4kB 6kB MB MB MB MB B+                                          B   B    B      B B    B   B
+                                                                                                                                                                                               4k 16k 64k 56k -1M -4M 6M 4M MB
+                                                                                                                                                                                                                              B  +
+                                                                                                                     0-      1   6   5   -1 1-4 -16 -64 4M                                0-                        1 4-1 6-6 64
+active.                                                                                                                    4- 16- 4-2 kB
+                                                                                                                                   6   6         4 16   6                                        4- 16- 4-2 kB
+                                                                                                                                                                                                        6      6          1
+                                                                                                                                     25 Flow size                                                            5
+                                                                                                                                                                                                            2 Flow size
+    To propagate information about failed links (and by extension,                                                                                none                ISD               NDP                           hop-by-hop
+failed nodes), we introduce invalidation tokens, which indicate                                                                                   prio                RD                spray-short                   HBH+spray
+
+which paths must be invalidated due to a failed link. Invalida-                             Figure 14: Mean slowdowns for experiments in Section 5.3.
+tion tokens have a similar format as the regular tokens used in
+hop-by-hop, and can similarly be sent using the portion of headers                  other than 𝑗, and resets them to their first spraying hop. Finally,
+allocated to returning tokens. We add a single bit to the header in                 node 𝑘 forwards the invalidation token { 𝑗, 0} to all neighboring
+order to differentiate a regular token from an invalidation token.                  nodes it connects with in phases 𝑝 through 𝑞 − 1, inclusive. These
+Invalidation tokens are of the form { 𝑗, 𝑛}, and indicate that a node               are the neighbors that could themselves forward a cell to node 𝑘
+has no valid way to route cells with 𝑛 spraying hops remaining                      whose direct path would then traverse the failed link.
+toward destination 𝑗.                                                                  We now address spraying hops. Once a node 𝑘 receives an in-
+    Tokens with 𝑛 = 0 communicate that the last link on the direct                  validation token from a neighbor 𝑘 ′ of the form { 𝑗, 𝑛}, it from then
+path leading to node 𝑗 is no longer usable. Because a link failure in-              on avoids sending cells to destination 𝑗 on their (ℎ − 𝑛)th spraying
+validates many direct semi-paths at once, a single invalidation token               hop via 𝑘 ′ . If it has any such cells currently enqueued, it instead
+with index 0 may indicate that cells at node 𝑖 can no longer reach                  attempts to spray them via a different spraying hop in the same
+multiple destinations via direct semi-paths. Therefore, invalidation                phase which has not yet been invalidated. If 𝑘 has already received
+tokens with index 0 do not correspond to a single bucket (recall,                   identical invalidation tokens from all other neighbors in the same
+a bucket indicates a specific destination and number of spraying                    phase 𝑝, this means that node 𝑘 cannot reach destination 𝑗 on paths
+hops remaining) in the same way as regular tokens. Meanwhile,                       with 𝑛 spraying hops remaining via any of its neighbors in phase
+tokens with 𝑛 > 0 do correspond to a single bucket. They indicate                   𝑝. Instead of re-spraying the cells, it drops them. Additionally, it
+that a node has no valid way to route toward destination 𝑗 on a                     sends an invalidation token of the form { 𝑗, 𝑛 + 1} to all neighboring
+path with 𝑛 spraying hops remaining.                                                nodes in phase 𝑝 − 1.
+    We first address direct hops. When node 𝑖 determines that its                      To account for failed links coming back online, we introduce
+link in phase 𝑝 to neighboring node 𝑗 has failed, it immediately                    re-validation tokens. Re-validation tokens have the same format as
+drops all cells awaiting their last hop to node 𝑗. Cells being sent on              invalidation tokens and are propagated in the same way, but have
+their direct semi-path via node 𝑗 to another destination are reset to               the reverse effect. To differentiate invalidation and re-validation
+their first spraying hop and re-enqueued, while cells on spraying                   tokens, we add an additional bit in the header.
+hops via node 𝑗 are simply re-enqueued to a different neighboring
+node in the same phase. Node 𝑖 then sends the invalidation token                     B ADDITIONAL GRAPHS
+{ 𝑗, 0} to all of its neighbors.
+    When a node 𝑘 receives an invalidation token of the form { 𝑗, 0}                 B.1 Mean FCT Slowdowns
+from neighbor 𝑘 ′ in phase 𝑞, it learns that the final link in the direct           Figure 14 shows the mean flow completion times that were observed
+path from 𝑘 ′ to 𝑗 has failed. Since direct paths are deterministic                 for the experiments shown in Figure 10 and Figure 11. HBH+spray
+and form a tree, it can compute the final link (𝑖, 𝑗) and the phase                 has very low mean queuing times, and is usually either the best or
+𝑝 that this final link occurs in by considering the direct path the                 nearly the best out of all evaluated congestion control mechanisms.
+invalidation token must have traveled on over the past few phases.                  These graphs show that priority indeed improves the mean flow
+Node 𝑘 reacts by first dropping all cells enqueued to be sent on                    completion time compared to none. However, because priority
+a direct semi-path to node 𝑗 via node 𝑘 ′ . It then finds all cells                 does not actually reduce queue lengths, HBH+spray outperforms it
+enqueued on direct semi-paths via the failed link to destinations                   even on this measure.
+
+
+
+
+                                                                            462
+    Shale: A Practical, Scalable Oblivious Reconfigurable Network                                                                                                                                                ACM SIGCOMM ’24, August 4–8, 2024, Sydney, NSW, Australia
+
+
+                                                                                 Short ﬂow workload — N=10,000                                                                                                      Heavy tailed workload — N=10,000
+                                                                              h=2                                                 h=4                                                                        h=2 (log scale)                            h=4 (log scale)
+
+
+
+
+                                                                                                                                                              99.9% FCT (size-normalized)
+                                          60                                                                                                                                                105                                         105
+                                                                                                     300
+               99% queue length (cells)
+
+
+
+
+                                                                                                                                                                                            104                                         104
+                                          40                                                         200                                                                                    103                                         103
+
+                                                                                                                                                                                                 2
+                                                                                                                                                                                            10                                          102
+                                          20                                                         100
+                                                                                                                                                                                                 1
+                                                                                                                                                                                            10                                          101
+
+                                                                                                                                                                                                 0
+                                           0                                                           0                                                                                    10                                          100
+                                                  n   e        io        D               t
+                                                                             RD NDP hor -hop pray             ne prio        D                t
+                                                                                                                                 RD NDP hor -hop pray                                                kB 6kB 4kB 6kB MB MB MB MB B+              B   B    B     B B     B   B
+                                                                                                                                                                                                                                              4k 16k 64k 56k -1M -4M 6M 4M MB
+                                                                                                                                                                                                                                                                             B +
+                                               no         pr        IS                                     no           IS                                                                       0-
+                                                                                                                                                                                                    4   1   6   5   -1 1-4 -16 -64 4M     0-                      1 4-1 6-6 64
+                                                                                     -s    y s                                            -s    y s                                                   4- 16- 4-2 kB         4 16   6            4- 16- 4-2 kB
+                                                                                 r ay p-b H+                                          r ay p-b H+                                                             6   6                                    6     6           1
+                                                                               sp     ho HB                                        sp      ho HB                                                                25 Flow size                                5
+                                                                                                                                                                                                                                                           2 Flow size
+Maximum queue length (cells)
+
+
+
+
+                                500                                                                                                                                                                               none         ISD      NDP                 hop-by-hop
+                                                                                                    2000                                                                                                          prio         RD       spray-short         HBH+spray
+                                400
+                                                                                                    1500                                                         Figure 17: Tail latencies for flows that do not experience
+                                300
+                                                                                                    1000                                                         incast with very long (>256 MB) flows.
+                                200
+
+                                100                                                                  500
+
+
+                                           0
+                                                                                         t
+                                                                                                       0
+                                                                                                                                             t
+                                                                                                                                                                 B.3                                    Tail FCT slowdowns for non-incasted flows
+                                                    ne prio         IS
+                                                                         D   RD NDP hor -hop pray             ne prio   IS
+                                                                                                                             D   RD NDP hor -hop pray
+                                               no                                      s                   no                              s
+                                                                                    y-   by +s                                          y-   by +s               Because hop-by-hop does not differentiate between cells bound for
+                                                                                 pra op- BH                                         p ra op- BH
+                                                                               s      h    H                                       s      h    H
+                                                                                                                                                                 the same destination, if a short flow is sent to the same destination
+  Figure 15: Queue lengths observed during the short flow
+                                                                                                                                                                 as an ongoing long flow experiencing egress congestion, the short
+  workload.
+                                                                                                                                                                 flow will experience the same egress congestion. For ℎ = 4, because
+                                                                                                                                                                 each node only has a small number of neighbors at our system
+                                                                               Heavy tailed workload — N=10,000
+                                                                    h=2 (log scale)                                     h=4 (log scale)
+                                                                                                                                                                 scale, hop-by-hop is able to strongly limit the queue lengths in
+                                                                                                                                                                 this type of situation. However, at our system size, nodes in ℎ = 2
+99% queue length (cells)
+
+
+
+
+                                105                                                                  105
+                                                                                                                                                                 have an order of magnitude more neighbors, allowing longer per-
+                                104                                                                  104
+                                                                                                                                                                 bucket queues to build up at each node, increasing latency for
+                                103                                                                  103
+                                                                                                                                                                 incasted flows. Additionally, the epoch length for ℎ = 2 is an order
+                                102                                                                  102
+                                                                                                                                                                 of magnitude longer than for ℎ = 4 at our system size, making
+                                101                                                                  101
+                                                                                                                                                                 latency more sensitive to this effect. For this reason, HBH+spray
+                                100                                                                  100                                                         experiences somewhat more tail latency than the ISD baseline for
+                                                                                         t                                                   t
+                                                 ne prio            IS
+                                                                      D      RD NDP hor -hop pray            ne prio    IS
+                                                                                                                             D   RD NDP hor -hop pray
+                                               no                                    -s    y s             no                            -s    y s               the heavy-tailed workload on ℎ = 2, but not on ℎ = 4.
+                                                                                  ray p-b H+                                          ray p-b H+
+                                                                               sp     ho HB                                        sp     ho HB
+                                                                                                                                                                    In order to evaluate the degree of this effect, Figure 17 shows the
+Maximum queue length (cells)
+
+
+
+
+                                105                                                                  105
+                                                                                                                                                                 tail latencies only for flows that are not being incast to the same
+                                104                                                                  104                                                         destination as ongoing very long flows (size > 256 MB). When those
+                                103                                                                  103                                                         flows are excluded, HBH+spray with ℎ = 2 performs more similarly
+                                102                                                                  102                                                         to ISD.
+                                           1
+                                10                                                                   101
+
+                                10         0
+                                                                                                     100                                                         C                                   ADDITIONAL IMPLEMENTATION DETAILS
+                                                                                          t                                                  t
+                                                  n e
+                                                          pr
+                                                             io     IS
+                                                                      D      RD NDP hor -hop pray            ne prio    IS
+                                                                                                                             D   RD NDP hor -hop pray
+                                               no                                       s                  no                              s                    Figure 18 visualizes the RX and TX paths described in Section 4.1,
+                                                                                     y-   by +s                                          y-  by +s
+                                                                                 p ra op- BH                                         p ra op- BH
+                                                                               s       h    H                                      s       h   H
+                                                                                                                                                                along with the clock cycles needed in the critical path for each
+  Figure 16: Queue lengths observed during the heavy-tailed                                                                                                     step. Each node in Shale sends and receives one cell per timeslot,
+  workload.                                                                                                                                                     requiring both the RX and TX path to be run once per timeslot.
+                                                                                                                                                                However, they can be run in parallel.
+    B.2                                             Queue Lengths                                                                                                  Note that the TX path takes multiple clock cycles to complete.
+                                                                                                                                                                Dequeuing from a PIEO queue takes 4 cycles [35], only 3 of which
+  Figure 15 shows the queue lengths observed during the short flow                                                                                              are a part of our critical path. This delays transmission as the end-
+  workload. Although NDP and HBH+spray have similar maximum                                                                                                     host dequeues the next eligible bucket from the relevant PIEO queue.
+  queue lengths, NDP has a far higher 99th percentile queue length.                                                                                             Adding to this is the overhead from DRAM read latencies, which
+  This helps to explain why NDP experiences worse buffering.                                                                                                    can delay the final steps of the TX path by many clock cycles. We
+     Figure 16 shows the queue lengths observed during the heavy-                                                                                               therefore precompute which cells to send, allowing us to use the
+  tailed workload. Note that for both ℎ = 2 and ℎ = 4 NDP, over 1% of                                                                                           entire timeslot for transmission.
+  queues are at or near the point where packets would be dropped.                                                                                                  For our evaluation in Section 5.1, timeslots are long enough
+                                                                                                                                                                that the entire TX and RX paths complete within a single timeslot.
+                                                                                                                                                                However, both our TX and RX paths can be pipelined to enable
+                                                                                                                                                                much faster timeslot periods. The main limit is PIEO operations,
+                                                                                                                                                                which occupy the PIEO hardware module for four cycles. Our design
+                                                                                                                                                                can easily support four-cycle timeslots by using a dedicated PIEO
+
+
+
+
+                                                                                                                                                        463
+ACM SIGCOMM ’24, August 4–8, 2024, Sydney, NSW, Australia                                              D. Amir, N. Saran, T. Wilson, R. Kleinberg, V. Shrivastav, H. Weatherspoon
+
+
+                   TX Path                                         RX Path                         To mitigate this, we introduce a parameter 𝑇 , the token budget.
+              Get neighbor to send to                                                          Rather than only sending one cell from the same bucket on a given
+              in current timeslot
+                      1 cycle
+                                                                                               link before receiving a token back, nodes may send up to 𝑇 such
+                                                                                               cells. Increasing𝑇 increases the maximum sending rate of individual
+                                                           •Convert received tokens
+              Try to dequeue bucket                         to bucket indices
+                                                                                               flows, at the expense of decreasing hop-by-hop’s effectiveness.
+              index from PIEO queue                        •Determine if the received              Increasing 𝑇 is the most useful on the first hop. This is because
+                  up to 3 cycles                            cell should be sprayed,
+                                                            forwarded, or delivered
+                                                                                               the most constrained parts of the path between any two nodes are
+                                                           •Calculate cell's next hop          the first and final hop. While frames can always be sent on the
+ (If dequeue succeeded)        (If dequeue failed)                   1 cycle
+•Load next cell from the   •Select a local ﬂow
+                                                                                               final hop without waiting for tokens, this is not the case for the
+  correct forward queue     from which to send                                                 first hop. We therefore introduce an additional parameter 𝑇𝐹 , the
+•Spend a token locally     •Load next cell from the        •Increment token counts
+•Generate and enque a       correct local queue             to reﬂect received tokens          first-hop token budget. This parameter operates the same as 𝑇 but
+  token to previous hop    •Spend a token locally          •Write received cell to the         only affects first hops, achieving most of the benefits of increasing
+          1 cycle                    1 cycle                correct memory buﬀer
+                                                           •Enqueue bucket index to            𝑇 while reducing its negative effects.
+                                                            the correct PIEO queue                 For permutation traffic, Shale’s throughput guarantee can be met
+              Receive the loaded cell                                1 cycle
+                     1 cycle                                                                   as long as the propagation delay is no greater than ℎ𝑇𝐹 𝐸, where 𝐸
+                                                                                               is the epoch length. Increasing 𝑇𝐹 beyond this point allows senders
+              Add up to 2 enqueued                                                             to take advantage of periods of reduced overall network activity to
+              tokens, start sending                                                            send above Shale’s throughput guarantee. Shale’s use of VLB en-
+                      1 cycle
+                                                                                               sures that there is high fan-out on subsequent hops in the spraying
+                                                                                               semi-path, and high fan-in
+                                                                                                                      √      along the direct semi-path. The degree
+Figure 18: Step-by-step breakdown of receive and send paths                                    of fan-in / fan-out is ℎ 𝑁 − 1, so Shale’s throughput guarantee can
+in Shale’s hardware implementation.                                                            be met as long as       √1      of the bandwidth of the penultimate
+                                                                                                                       ℎ
+                                                                                                                    2ℎ ( 𝑁 −1)
+         source id             15 bits            destination id        15 bits                link is available. √This is true when the propagation delay is no
+    remaining sprays            2 bits         sequence number          22 bits                greater than ℎ𝑇 ( ℎ 𝑁 − 1)𝐸. For systems with longer propagation
+                                                                                               delay, the 𝑇 parameter can be increased to mitigate this effect.
+          token 1              17 bits                token 2           17 bits
+     CRC checksum               8 bits
+Figure 19: 12-byte header format valid for up to 32,768 nodes.
+
+module for both the RX and TX paths. Our packet simulations in
+Sections 5.2 to 5.5 begin a new timeslot every 5.632 ns. Today’s
+networking ASICs frequently have a clock rate of around 1 GHz [23],
+which is more than sufficient to support this timeslot period.
+    In order to minimize the overhead of reconfiguration, we set
+the timeslot period based on the length of the guard band (i.e.,
+the reconfiguration delay) and the port count at each node. When
+these two parameters are kept constant, the same frequency ASIC
+is sufficient to support our routing and congestion control even at
+higher line rates. If needed, timeslots could potentially be started
+more frequently by either using a higher-frequency PIEO module,
+or using multiple PIEO modules in parallel.
+    In our evaluation of Shale, we assume 256-byte cells with a
+12-byte header and 244-byte payload. Figure 19 shows a header
+structure that is valid for Shale with ℎ ≤ 4 and up to 32,768
+nodes. This header supports hop-by-hop, which we combine with
+spray-short (which does not require support from the header).
+
+D     THE TOKEN BUDGET PARAMETER
+There is significant potential for hop-by-hop to limit throughput
+when the propagation delay is too large relative to the epoch length.
+Once a node sends a cell, even if the next hop immediately forwards
+it, it still takes at least twice the propagation delay to receive a token
+back. This limits the sending rate of cells in the same bucket. If
+propagation delay is double the epoch length, then the round-trip
+to return tokens takes 4 epochs, and only 14 the bandwidth of each
+link is available to a given bucket.
+
+
+
+
+                                                                                         464
+

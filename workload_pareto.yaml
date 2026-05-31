@@ -1,0 +1,31 @@
+# Pareto workload spec (Option B from Phase 1 Step 2).
+#
+# Sirius's reference workload: Pareto Type I with shape 1.05 and mean 100 KB
+# (refs [2, 3] in the Sirius paper). Same generator interface as
+# workload_empirical.yaml -- switching workloads is a YAML swap, not a code
+# change.
+
+name: vl2_pareto
+distribution: pareto
+alpha: 1.05                      # shape parameter
+mean_bytes: 100000               # target unbounded analytic mean (100 KB)
+x_min_bytes: 4761.90             # derived: mean * (alpha - 1) / alpha
+size_max_bytes: 1000000000       # upper clamp = 1 GB (matches Option A)
+
+# Validated stats at seed=0, n=1,000,000 (see validate_pareto.py):
+#   sampled median   = 9,211 B    (analytic 9,215 B)
+#   sampled mean     = 47,438 B   (clamped analytic mean 48,394 B; ratio 0.98)
+#   unbounded mean   = 100,000 B  (target, not realizable with finite clamp)
+#   p99              = 386,916 B
+#   p99.9            = 3.36 MB
+#   clipped          = 1 / 1,000,000 at the 1 GB cap
+#   KS vs analytic   = 0.0008
+
+# Mean note for Phase 3 load calculations:
+# The load formula L = mean_flow_size / (per_server_bandwidth * N * mean_iat)
+# should use mean_bytes = 100,000 (the canonical Sirius value), not the
+# realized sample mean. This matches the convention in Sirius's Section 7.
+
+# Sweep harness will inject these per-run:
+seed: null
+n_flows: null
