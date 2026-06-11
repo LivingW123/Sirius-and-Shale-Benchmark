@@ -1,0 +1,10 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Generated trace data
+traces/
+
+# Simulation results
+sim/results/

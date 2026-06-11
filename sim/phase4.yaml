@@ -1,0 +1,62 @@
+# Phase 4 run-matrix configuration.
+#
+# Per-system constants. Both systems are normalized to 50 Gbps per server
+# (the Sirius Sec. 7 figure; load L in the trace generator is defined
+# against this rate, so each simulator's slot/cell pair must serve exactly
+# 50 Gbps per node or realized load won't match L).
+#
+#   Shale:  1 cell (52 B payload) per slot per node
+#           slot = 52*8 / 50e9 = 8.32 ns  ->  50 Gbps
+#   Sirius: 1 cell per 100 ns slot per node
+#           cell = 50e9 * 100e-9 / 8 = 625 B  ->  50 Gbps
+#
+# Propagation delay 500 ns for both (intra-DC scale; papers differ -- see
+# DEVIATIONS.md). P in slots: Shale ceil(500/8.32)=61, Sirius 500/100=5.
+
+systems:
+  shale-h2:
+    sim: shale
+    h: 2                      # throughput guarantee ~ L=0.24
+    payload_bytes: 52
+    slot_sec: 8.32e-9
+    prop_sec: 500.0e-9
+    flags: "-H -P -S"         # hop-by-hop CC + prioritization + spray-short
+  shale-h4:
+    sim: shale
+    h: 4                      # throughput guarantee ~ L=0.12
+    payload_bytes: 52
+    slot_sec: 8.32e-9
+    prop_sec: 500.0e-9
+    flags: "-H -P -S"
+  sirius:
+    sim: sirius
+    slot_ns: 100.0
+    rate_gbps: 50.0           # cell = 625 B derived in-binary
+    voq_depth: 4
+    prop_ns: 500.0
+
+workloads:
+  - ../workload_empirical.yaml
+  - ../workload_pareto.yaml
+
+profiles:
+  # Pipeline validation inside the sandbox. Node counts are perfect powers
+  # for both Shale phase counts (256 = 16^2 = 4^4) so no IDs are wasted.
+  # Tick caps censor the largest flows -- expected and reported, see
+  # sanity_checks.py censoring section.
+  dev:
+    n_nodes: 256
+    n_flows: 5000
+    loads: [0.12, 0.24, 0.5]
+    seeds: [0, 1, 2]
+    shale_max_ticks: 450000
+    sirius_max_slots: 1500000
+  # Paper-faithful runs (hours per point; run on a real machine, ideally
+  # many points in parallel -- emit scripts with `run_matrix.py --emit-scripts`).
+  full:
+    n_nodes: 3072
+    n_flows: 2000000          # p99.9 per bucket needs >=10k flows/bucket
+    loads: [0.1, 0.12, 0.2, 0.24, 0.25, 0.28, 0.5, 0.75, 0.8, 0.85, 0.88, 0.9]
+    seeds: [0, 1, 2]
+    shale_max_ticks: 50000000  # Shale paper: 50M timeslots, heavy-tailed wl
+    sirius_max_slots: 50000000
